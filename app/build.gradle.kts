@@ -1,6 +1,69 @@
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.secrets)
+  alias(libs.plugins.google.services)
+}
+
+// DO NOT DELETE: Protected Google Services & Secrets loader.
+// Reads GOOGLE_SERVICES_JSON strictly from AI Studio Secrets (environment) or gitignored .env.
+fun loadGoogleServicesSecretJson(projectRoot: File): String {
+  val envVal = System.getenv("GOOGLE_SERVICES_JSON")?.trim().orEmpty()
+  if (envVal.isNotEmpty() && envVal != "GOOGLE_SERVICES_JSON_PLACEHOLDER") {
+    return envVal
+  }
+  val envFile = File(projectRoot, ".env")
+  if (envFile.exists() && envFile.isFile) {
+    val lines = envFile.readLines(Charsets.UTF_8)
+    val startIdx = lines.indexOfFirst { it.trimStart().startsWith("GOOGLE_SERVICES_JSON=") }
+    if (startIdx >= 0) {
+      val firstLine = lines[startIdx].substringAfter("GOOGLE_SERVICES_JSON=").trim()
+      val candidate = buildString {
+        append(firstLine)
+        // Support multi-line JSON pasted after GOOGLE_SERVICES_JSON= until next KEY= line
+        if (firstLine.startsWith("{") && !firstLine.trimEnd().endsWith("}")) {
+          for (i in (startIdx + 1) until lines.size) {
+            val next = lines[i]
+            if (Regex("^[A-Z][A-Z0-9_]*=").containsMatchIn(next.trimStart())) break
+            append("\n").append(next)
+          }
+        }
+      }.trim().removeSurrounding("\"").removeSurrounding("'")
+      if (candidate.isNotEmpty() && candidate != "GOOGLE_SERVICES_JSON_PLACEHOLDER") {
+        return candidate
+      }
+    }
+  }
+  return ""
+}
+
+fun escapeForJavaString(raw: String): String = raw
+  .replace("\\", "\\\\")
+  .replace("\"", "\\\"")
+  .replace("\r", "")
+  .replace("\n", "\\n")
+
+val googleServicesSecretRaw: String = loadGoogleServicesSecretJson(rootDir)
+val googleServicesSecretEscaped: String = escapeForJavaString(googleServicesSecretRaw)
+val hasGoogleServicesSecret: Boolean = googleServicesSecretRaw.isNotBlank()
+
+// Protected sync: materializes app/google-services.json from Secrets ONLY when provided.
+// Never deletes an existing app/google-services.json file.
+val protectedGoogleServicesFile = File(projectDir, "google-services.json")
+if (hasGoogleServicesSecret && googleServicesSecretRaw.trimStart().startsWith("{")) {
+  val currentText = if (protectedGoogleServicesFile.exists()) {
+    protectedGoogleServicesFile.readText(Charsets.UTF_8)
+  } else ""
+  if (currentText != googleServicesSecretRaw) {
+    protectedGoogleServicesFile.writeText(googleServicesSecretRaw, Charsets.UTF_8)
+  }
+}
+
+secrets {
+  propertiesFileName = ".env"
+  defaultPropertiesFileName = ".env.example"
+  // Handled manually above so multi-line JSON and quotes never break generated BuildConfig.java
+  ignoreList.add("GOOGLE_SERVICES_JSON")
 }
 
 android {
@@ -16,6 +79,8 @@ android {
     versionCode = propVersionCode ?: 1
     versionName = propVersionName ?: "1.0.0"
     buildConfigField("String", "LAST_UPDATE_DATE", "\"2026-11-20\"")
+    buildConfigField("String", "GOOGLE_SERVICES_JSON", "\"$googleServicesSecretEscaped\"")
+    buildConfigField("boolean", "HAS_GOOGLE_SERVICES_SECRET", hasGoogleServicesSecret.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -89,6 +154,12 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.firestore)
+  implementation(libs.firebase.auth)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

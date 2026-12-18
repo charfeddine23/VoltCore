@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Volt Core user profile and synced display preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown inside the app profile (1-60 characters)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Optional user email address (PII restricted to owner only)."
+        },
+        "avatarInitials": {
+          "type": "string",
+          "description": "Short initials rendered inside the profile avatar (1-4 characters)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional Google profile photo URL."
+        },
+        "accountTier": {
+          "type": "string",
+          "description": "Account badge label (e.g. Pulse Pioneer)."
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["google"],
+          "description": "Identity provider used to authenticate."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["ar", "en"],
+          "description": "Synced UI language preference."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Synced Light/Dark appearance preference."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "avatarInitials",
+        "accountTier",
+        "authProvider",
+        "preferredLanguage",
+        "darkMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BatterySessionRecord": {
+      "title": "BatterySessionRecord",
+      "description": "Cloud-synced battery telemetry event and session log entry owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Concise event title (1-120 characters)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Event telemetry summary (0-400 characters)."
+        },
+        "statTag": {
+          "type": "string",
+          "description": "Short metric tag e.g. 18.4W (0-60 characters)."
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["CHARGE", "HEALTH", "THERMAL", "CABLE", "CALIBRATION", "SYSTEM"],
+          "description": "Category of the battery session record."
+        },
+        "percentage": {
+          "type": "integer",
+          "description": "Battery state of charge percentage (0-100)."
+        },
+        "voltageMv": {
+          "type": "integer",
+          "description": "Cell voltage reading in millivolts (0-25000)."
+        },
+        "currentMa": {
+          "type": "integer",
+          "description": "Current reading in milliamps (-25000 to 25000)."
+        },
+        "temperatureC": {
+          "type": "number",
+          "description": "Cell temperature in Celsius (-40 to 120)."
+        },
+        "timestampFormatted": {
+          "type": "string",
+          "description": "Human-readable local timestamp label (1-60 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "description",
+        "statTag",
+        "eventType",
+        "percentage",
+        "voltageMv",
+        "currentMa",
+        "temperatureC",
+        "timestampFormatted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CableTestRecord": {
+      "title": "CableTestRecord",
+      "description": "Saved Cable DNA diagnostic sweep result owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "cableGrade": {
+          "type": "string",
+          "description": "Cable DNA quality tier label (1-40 characters)."
+        },
+        "resistanceMilliOhms": {
+          "type": "integer",
+          "description": "Measured loop resistance in milliohms (0-10000)."
+        },
+        "measuredCurrentMa": {
+          "type": "integer",
+          "description": "Measured charging current during sweep in mA (0-25000)."
+        },
+        "protocolLabel": {
+          "type": "string",
+          "description": "Detected charging protocol description (1-80 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "cableGrade",
+        "resistanceMilliOhms",
+        "measuredCurrentMa",
+        "protocolLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile and preferences."
+    },
+    "/users/{userId}/battery_logs/{logId}": {
+      "schema": { "$ref": "#/entities/BatterySessionRecord" },
+      "description": "Cloud-synced battery telemetry events scoped to each authenticated user."
+    },
+    "/users/{userId}/cable_tests/{testId}": {
+      "schema": { "$ref": "#/entities/CableTestRecord" },
+      "description": "Cloud-synced Cable DNA diagnostic test history scoped to each authenticated user."
+    }
+  }
+}

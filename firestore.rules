@@ -1,0 +1,176 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.accountTier is string && data.accountTier.size() >= 1 && data.accountTier.size() <= 40 &&
+             data.authProvider == 'google' &&
+             data.preferredLanguage in ['ar', 'en'] &&
+             data.darkMode is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBatteryLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.statTag is string && data.statTag.size() <= 60 &&
+             data.eventType in ['CHARGE', 'HEALTH', 'THERMAL', 'CABLE', 'CALIBRATION', 'SYSTEM'] &&
+             data.percentage is int && data.percentage >= 0 && data.percentage <= 100 &&
+             data.voltageMv is int && data.voltageMv >= 0 && data.voltageMv <= 25000 &&
+             data.currentMa is int && data.currentMa >= -25000 && data.currentMa <= 25000 &&
+             data.temperatureC is number && data.temperatureC >= -40 && data.temperatureC <= 120 &&
+             data.timestampFormatted is string && data.timestampFormatted.size() >= 1 && data.timestampFormatted.size() <= 60 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCableTest(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.cableGrade is string && data.cableGrade.size() >= 1 && data.cableGrade.size() <= 40 &&
+             data.resistanceMilliOhms is int && data.resistanceMilliOhms >= 0 && data.resistanceMilliOhms <= 10000 &&
+             data.measuredCurrentMa is int && data.measuredCurrentMa >= 0 && data.measuredCurrentMa <= 25000 &&
+             data.protocolLabel is string && data.protocolLabel.size() >= 1 && data.protocolLabel.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- /users/{userId} (Owner-Only PII Profile) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'avatarInitials', 'accountTier',
+                         'authProvider', 'preferredLanguage', 'darkMode', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'avatarInitials', 'photoUrl',
+                         'accountTier', 'authProvider', 'preferredLanguage', 'darkMode', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().authProvider == existing().authProvider &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'avatarInitials', 'photoUrl',
+                         'preferredLanguage', 'darkMode', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/battery_logs/{logId} ---
+      match /battery_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'statTag', 'eventType',
+                           'percentage', 'voltageMv', 'currentMa', 'temperatureC',
+                           'timestampFormatted', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'statTag', 'eventType',
+                           'percentage', 'voltageMv', 'currentMa', 'temperatureC',
+                           'timestampFormatted', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidBatteryLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidBatteryLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'statTag', 'eventType',
+                           'percentage', 'voltageMv', 'currentMa', 'temperatureC',
+                           'timestampFormatted', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // --- /users/{userId}/cable_tests/{testId} ---
+      match /cable_tests/{testId} {
+        allow get: if isOwner(userId) && isValidId(testId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'cableGrade', 'resistanceMilliOhms',
+                           'measuredCurrentMa', 'protocolLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'cableGrade', 'resistanceMilliOhms',
+                           'measuredCurrentMa', 'protocolLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCableTest(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         isValidCableTest(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'cableGrade', 'resistanceMilliOhms',
+                           'measuredCurrentMa', 'protocolLabel', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(testId);
+      }
+    }
+  }
+}

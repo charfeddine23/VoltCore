@@ -6,12 +6,31 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppLanguage
+import com.example.data.firebase.CloudUiState
+import com.example.data.firebase.VoltCoreAuthManager
+import com.example.data.firebase.VoltCoreFirestoreRepository
 import com.example.service.TelemetryForegroundService
 import com.example.ui.AmperePulseApp
 import com.example.ui.AmperePulseViewModel
+import com.example.ui.auth.AuthFlowScreen
+import com.example.ui.auth.CloudSyncViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AmperePulseViewModel by viewModels()
@@ -37,7 +56,135 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(themeConfig.target120FpsMode) {
                 applyDisplayRefreshRatePreference(enableHighRefresh = themeConfig.target120FpsMode)
             }
-            AmperePulseApp(viewModel = viewModel)
+
+            val scope = rememberCoroutineScope()
+            val credentialManager = remember(this) { CredentialManager.create(this) }
+            var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+            var guestSession by remember { mutableStateOf(VoltCoreAuthManager.loadGuestSession(this)) }
+
+            DisposableEffect(Unit) {
+                val listener = FirebaseAuth.AuthStateListener { auth ->
+                    currentUser = auth.currentUser
+                }
+                runCatching { Firebase.auth.addAuthStateListener(listener) }
+                onDispose {
+                    runCatching { Firebase.auth.removeAuthStateListener(listener) }
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                if (currentUser == null && !guestSession.active) {
+                    VoltCoreAuthManager.attemptAutoSignIn(
+                        context = this@MainActivity,
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onAuthSuccess = { user ->
+                            guestSession = VoltCoreAuthManager.GuestSession()
+                            currentUser = user
+                        },
+                        onUnauthenticated = { /* Stay on Welcome/AuthFlowScreen */ }
+                    )
+                }
+            }
+
+            when {
+                currentUser != null -> {
+                    val user = currentUser!!
+                    val uid = user.uid
+                    key(uid) {
+                        val cloudVm: CloudSyncViewModel = viewModel(
+                            key = uid,
+                            factory = viewModelFactory {
+                                initializer {
+                                    CloudSyncViewModel(
+                                        VoltCoreFirestoreRepository(applicationContext)
+                                    )
+                                }
+                            }
+                        )
+                        val profileState by cloudVm.profileState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(uid) {
+                            cloudVm.upsertProfile(
+                                user = user,
+                                preferredLanguage = themeConfig.appLanguage.code,
+                                darkMode = themeConfig.isDarkMode
+                            )
+                        }
+
+                        LaunchedEffect(profileState) {
+                            val loaded = (profileState as? CloudUiState.Success)?.data
+                            if (loaded != null && loaded.displayName.isNotBlank()) {
+                                viewModel.updateOwnerName(loaded.displayName)
+                            }
+                        }
+
+                        AmperePulseApp(
+                            viewModel = viewModel,
+                            cloudUserEmail = user.email,
+                            isGuestMode = false,
+                            onUpdateCloudOwnerName = { newName ->
+                                cloudVm.updateDisplayName(newName)
+                            },
+                            onSignOutRequested = {
+                                VoltCoreAuthManager.signOut(
+                                    context = this@MainActivity,
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSignOutComplete = {
+                                        guestSession = VoltCoreAuthManager.GuestSession()
+                                        currentUser = null
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+
+                guestSession.active -> {
+                    LaunchedEffect(guestSession.username) {
+                        viewModel.updateOwnerName(guestSession.username)
+                    }
+                    AmperePulseApp(
+                        viewModel = viewModel,
+                        cloudUserEmail = null,
+                        isGuestMode = true,
+                        onUpdateCloudOwnerName = { newName ->
+                            guestSession = VoltCoreAuthManager.saveGuestSession(this@MainActivity, newName)
+                        },
+                        onSignOutRequested = {
+                            VoltCoreAuthManager.clearGuestSession(this@MainActivity)
+                            guestSession = VoltCoreAuthManager.GuestSession()
+                        }
+                    )
+                }
+
+                else -> {
+                    AuthFlowScreen(
+                        isDarkMode = themeConfig.isDarkMode,
+                        isArabic = themeConfig.appLanguage.isArabic,
+                        onToggleDarkMode = {
+                            viewModel.updateThemeConfig(themeConfig.copy(isDarkMode = !themeConfig.isDarkMode))
+                        },
+                        onToggleLanguage = {
+                            val nextLang = if (themeConfig.appLanguage.isArabic) {
+                                AppLanguage.ENGLISH
+                            } else {
+                                AppLanguage.ARABIC
+                            }
+                            viewModel.updateThemeConfig(themeConfig.copy(appLanguage = nextLang))
+                        },
+                        onGoogleAuthSuccess = { user ->
+                            guestSession = VoltCoreAuthManager.GuestSession()
+                            currentUser = user
+                        },
+                        onEnterGuestMode = { username ->
+                            guestSession = VoltCoreAuthManager.saveGuestSession(this@MainActivity, username)
+                            viewModel.updateOwnerName(username)
+                        }
+                    )
+                }
+            }
         }
     }
 

@@ -569,4 +569,62 @@ class ExampleUnitTest {
         assertEquals(0, standbyResult.resistanceMilliOhms)
         assertEquals("Standby (Unplugged)", standbyResult.chargingPhase)
     }
+
+    @Test
+    fun testGoogleServicesSecretConfigParsingAndValidation() {
+        val pkg = "com.aistudio.amperepulse.kzqv"
+        val cfg = com.example.data.config.GoogleServicesSecretConfig
+
+        // Missing or placeholder secret -> MissingSecret
+        assertEquals(
+            com.example.data.config.GoogleServicesSecretConfig.State.MissingSecret,
+            cfg.parse("", pkg)
+        )
+        assertEquals(
+            com.example.data.config.GoogleServicesSecretConfig.State.MissingSecret,
+            cfg.parse(cfg.PLACEHOLDER, pkg)
+        )
+
+        // Invalid JSON -> InvalidJson
+        assertTrue(
+            cfg.parse("not-valid-json", pkg) is
+                com.example.data.config.GoogleServicesSecretConfig.State.InvalidJson
+        )
+
+        // Synthetic valid JSON matching app package -> Ready
+        val sampleJson = """
+            {
+              "project_info": { "project_number": "123456", "project_id": "demo-proj", "storage_bucket": "demo.appspot.com" },
+              "client": [{
+                "client_info": { "mobilesdk_app_id": "1:123456:android:abc", "android_client_info": { "package_name": "$pkg" } },
+                "oauth_client": [
+                  { "client_id": "android-id", "client_type": 1, "android_info": { "package_name": "$pkg", "certificate_hash": "deadbeef" } },
+                  { "client_id": "web-id", "client_type": 3 }
+                ],
+                "api_key": [{ "current_key": "SYNTHETIC_TEST_KEY" }]
+              }]
+            }
+        """.trimIndent()
+        val parsed = cfg.parse(sampleJson, pkg)
+        assertTrue(parsed is com.example.data.config.GoogleServicesSecretConfig.State.Ready)
+        val ready = (parsed as com.example.data.config.GoogleServicesSecretConfig.State.Ready).config
+        assertEquals("demo-proj", ready.projectId)
+        assertEquals("123456", ready.projectNumber)
+        assertEquals(pkg, ready.packageName)
+        assertEquals("SYNTHETIC_TEST_KEY", ready.apiKey)
+        assertEquals("android-id", ready.androidOauthClientId)
+        assertEquals("web-id", ready.webOauthClientId)
+        assertEquals("deadbeef", ready.certificateHash)
+
+        // Base64-encoded JSON -> Ready
+        val b64 = java.util.Base64.getEncoder().encodeToString(sampleJson.toByteArray(Charsets.UTF_8))
+        assertTrue(
+            cfg.parse(b64, pkg) is
+                com.example.data.config.GoogleServicesSecretConfig.State.Ready
+        )
+
+        // Package mismatch -> PackageMismatch
+        val mismatch = cfg.parse(sampleJson, "com.other.app")
+        assertTrue(mismatch is com.example.data.config.GoogleServicesSecretConfig.State.PackageMismatch)
+    }
 }

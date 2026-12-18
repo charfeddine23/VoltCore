@@ -81,7 +81,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-fun AmperePulseApp(viewModel: AmperePulseViewModel) {
+fun AmperePulseApp(
+    viewModel: AmperePulseViewModel,
+    cloudUserEmail: String? = null,
+    isGuestMode: Boolean = false,
+    onUpdateCloudOwnerName: ((String) -> Unit)? = null,
+    onSignOutRequested: (() -> Unit)? = null
+) {
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val voltageHistory by viewModel.voltageHistory.collectAsStateWithLifecycle()
     val currentHistory by viewModel.currentHistory.collectAsStateWithLifecycle()
@@ -351,7 +357,13 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
                                     themeConfig = themeConfig,
                                     userAccount = userAccount,
                                     deviceProfile = deviceProfile,
-                                    onUpdateOwnerName = { viewModel.updateOwnerName(it) }
+                                    cloudUserEmail = cloudUserEmail,
+                                    isGuestMode = isGuestMode,
+                                    onUpdateOwnerName = { newName ->
+                                        viewModel.updateOwnerName(newName)
+                                        onUpdateCloudOwnerName?.invoke(newName)
+                                    },
+                                    onSignOutRequested = onSignOutRequested
                                 )
                             }
                         }

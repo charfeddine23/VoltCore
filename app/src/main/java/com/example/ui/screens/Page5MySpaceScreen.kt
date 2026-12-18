@@ -121,7 +121,10 @@ fun Page5MySpaceScreen(
     themeConfig: GlassThemeConfig,
     userAccount: UserAccount = UserAccount(),
     deviceProfile: DeviceHardwareProfile = DeviceHardwareProfile(),
-    onUpdateOwnerName: (String) -> Unit = {}
+    cloudUserEmail: String? = null,
+    isGuestMode: Boolean = false,
+    onUpdateOwnerName: (String) -> Unit = {},
+    onSignOutRequested: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -240,7 +243,11 @@ fun Page5MySpaceScreen(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = if (isArabic) "Volt Core • قياس حي" else "Volt Core • Live Telemetry",
+                                        text = when {
+                                            isGuestMode -> if (isArabic) "وضع الضيف • حفظ محلي" else "Guest Mode • Local Only"
+                                            !cloudUserEmail.isNullOrBlank() -> cloudUserEmail
+                                            else -> if (isArabic) "Volt Core • قياس حي" else "Volt Core • Live Telemetry"
+                                        },
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.sp,
@@ -489,10 +496,13 @@ fun Page5MySpaceScreen(
                 userAccount = userAccount,
                 isDarkMode = isDark,
                 isArabic = isArabic,
+                cloudUserEmail = cloudUserEmail,
+                isGuestMode = isGuestMode,
                 onDismiss = { showProfileEditDialog = false },
                 onUpdateOwnerName = { name ->
                     onUpdateOwnerName(name)
-                }
+                },
+                onSignOutRequested = onSignOutRequested
             )
         }
     }
@@ -1060,8 +1070,11 @@ fun UserProfileEditDialog(
     userAccount: UserAccount,
     isDarkMode: Boolean,
     isArabic: Boolean,
+    cloudUserEmail: String? = null,
+    isGuestMode: Boolean = false,
     onDismiss: () -> Unit,
-    onUpdateOwnerName: (String) -> Unit
+    onUpdateOwnerName: (String) -> Unit,
+    onSignOutRequested: (() -> Unit)? = null
 ) {
     var ownerNameInput by remember { mutableStateOf(userAccount.ownerName) }
     val resolvedTheme = LocalAmpereTheme.current
@@ -1141,17 +1154,29 @@ fun UserProfileEditDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = if (isArabic) "حساب عتاد محلي نشط 100%" else "100% Local Hardware Profile",
+                                text = when {
+                                    isGuestMode -> if (isArabic) "وضع الضيف المحلي نشط" else "Local Guest Mode Active"
+                                    !cloudUserEmail.isNullOrBlank() -> if (isArabic) "متزامن سحابياً عبر Firebase" else "Synced with Firebase Cloud"
+                                    else -> if (isArabic) "حساب عتاد محلي نشط 100%" else "100% Local Hardware Profile"
+                                },
                                 fontFamily = OutfitFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
                                 color = TactileGreen
                             )
                             Text(
-                                text = if (isArabic) {
-                                    "محفوظة محلياً داخل مساحة التطبيق الخاصة (Room WAL)"
-                                } else {
-                                    "Stored privately on your device (Room WAL)"
+                                text = when {
+                                    isGuestMode -> if (isArabic) {
+                                        "سجلاتك محفوظة محلياً. يمكنك ربط حساب Google في أي وقت."
+                                    } else {
+                                        "Logs saved locally. You can link a Google account anytime."
+                                    }
+                                    !cloudUserEmail.isNullOrBlank() -> cloudUserEmail
+                                    else -> if (isArabic) {
+                                        "محفوظة محلياً داخل مساحة التطبيق الخاصة"
+                                    } else {
+                                        "Stored privately on your device"
+                                    }
                                 },
                                 fontFamily = PlusJakartaSansFontFamily,
                                 fontSize = 10.5.sp,
@@ -1236,6 +1261,34 @@ fun UserProfileEditDialog(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                             color = textColor
+                        )
+                    }
+                }
+
+                if (onSignOutRequested != null) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onSignOutRequested()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TactileCoralRed.copy(alpha = 0.16f),
+                            contentColor = TactileCoralRed
+                        )
+                    ) {
+                        Text(
+                            text = if (isGuestMode) {
+                                if (isArabic) "تسجيل الدخول بحساب Google" else "Sign in with Google / Switch"
+                            } else {
+                                if (isArabic) "تسجيل الخروج" else "Sign Out"
+                            },
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
                         )
                     }
                 }
