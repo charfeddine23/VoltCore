@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "513337212209",
+    "project_id": "volte-fef12",
+    "storage_bucket": "volte-fef12.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:513337212209:android:337629ecc4264eadc8c410",
+        "android_client_info": {
+          "package_name": "com.aistudio.amperepulse.kzqv"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "513337212209-erni968lb8g4h93fpa2h6d1dhlo26ncf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.amperepulse.kzqv",
+            "certificate_hash": "fe713576cfb3f1a58362bc1b31307912c9150fa9"
+          }
+        },
+        {
+          "client_id": "513337212209-gdk8cfmh48slucvq3mrag6o3qtrd1qj3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNTUd_5kQCQitcSi7Qmxj5ckgtae7BrI0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "513337212209-gdk8cfmh48slucvq3mrag6o3qtrd1qj3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
