@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+            val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
             LaunchedEffect(themeConfig.target120FpsMode) {
                 applyDisplayRefreshRatePreference(enableHighRefresh = themeConfig.target120FpsMode)
             }
@@ -85,6 +86,17 @@ class MainActivity : ComponentActivity() {
                         onUnauthenticated = { /* Stay on Welcome/AuthFlowScreen */ }
                     )
                 }
+            }
+
+            val authAccent = when {
+                themeConfig.isSimpleMode -> {
+                    if (themeConfig.isDarkMode) androidx.compose.ui.graphics.Color(0xFF7B8FA6)
+                    else androidx.compose.ui.graphics.Color(0xFF475569)
+                }
+                telemetry.temperatureC >= 42f -> androidx.compose.ui.graphics.Color(0xFFFF3D00)
+                telemetry.temperatureC >= 39.5f -> androidx.compose.ui.graphics.Color(0xFFFF9100)
+                telemetry.temperatureC <= 34f -> androidx.compose.ui.graphics.Color(0xFF00B0FF)
+                else -> telemetry.livingState.neonPrimary
             }
 
             when {
@@ -160,29 +172,40 @@ class MainActivity : ComponentActivity() {
                 }
 
                 else -> {
-                    AuthFlowScreen(
+                    com.example.ui.theme.MyApplicationTheme(
                         isDarkMode = themeConfig.isDarkMode,
-                        isArabic = themeConfig.appLanguage.isArabic,
-                        onToggleDarkMode = {
-                            viewModel.updateThemeConfig(themeConfig.copy(isDarkMode = !themeConfig.isDarkMode))
-                        },
-                        onToggleLanguage = {
-                            val nextLang = if (themeConfig.appLanguage.isArabic) {
-                                AppLanguage.ENGLISH
-                            } else {
-                                AppLanguage.ARABIC
+                        accentColor = authAccent,
+                        graphicsMode = themeConfig.graphicsMode,
+                        appLanguage = themeConfig.appLanguage,
+                        themeConfig = themeConfig
+                    ) {
+                        AuthFlowScreen(
+                            isDarkMode = themeConfig.isDarkMode,
+                            isArabic = themeConfig.appLanguage.isArabic,
+                            telemetry = telemetry,
+                            themeConfig = themeConfig,
+                            activeAccent = authAccent,
+                            onToggleDarkMode = {
+                                viewModel.updateThemeConfig(themeConfig.copy(isDarkMode = !themeConfig.isDarkMode))
+                            },
+                            onToggleLanguage = {
+                                val nextLang = if (themeConfig.appLanguage.isArabic) {
+                                    AppLanguage.ENGLISH
+                                } else {
+                                    AppLanguage.ARABIC
+                                }
+                                viewModel.updateThemeConfig(themeConfig.copy(appLanguage = nextLang))
+                            },
+                            onGoogleAuthSuccess = { user ->
+                                guestSession = VoltCoreAuthManager.GuestSession()
+                                currentUser = user
+                            },
+                            onEnterGuestMode = { username ->
+                                guestSession = VoltCoreAuthManager.saveGuestSession(this@MainActivity, username)
+                                viewModel.updateOwnerName(username)
                             }
-                            viewModel.updateThemeConfig(themeConfig.copy(appLanguage = nextLang))
-                        },
-                        onGoogleAuthSuccess = { user ->
-                            guestSession = VoltCoreAuthManager.GuestSession()
-                            currentUser = user
-                        },
-                        onEnterGuestMode = { username ->
-                            guestSession = VoltCoreAuthManager.saveGuestSession(this@MainActivity, username)
-                            viewModel.updateOwnerName(username)
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

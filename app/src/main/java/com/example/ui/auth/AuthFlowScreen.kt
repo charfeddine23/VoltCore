@@ -2,12 +2,29 @@ package com.example.ui.auth
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import com.example.data.BatteryTelemetry
+import com.example.data.GlassThemeConfig
+import com.example.ui.components.thermalLiquidGlassBackground
+import com.example.ui.liquidglass.LocalLiquidGlassBackdrop
+import com.example.ui.liquidglass.liquidGlassBackdropSource
+import com.example.ui.liquidglass.rememberLiquidGlassBackdropState
+import com.example.ui.theme.LocalAmpereTheme
+import com.example.ui.theme.TactileRoyalBlue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,16 +90,64 @@ import kotlinx.coroutines.launch
 fun AuthFlowScreen(
     isDarkMode: Boolean,
     isArabic: Boolean,
+    telemetry: BatteryTelemetry = BatteryTelemetry(),
+    themeConfig: GlassThemeConfig = GlassThemeConfig(isDarkMode = isDarkMode),
+    activeAccent: Color = if (isDarkMode) Color(0xFF448AFF) else TactileRoyalBlue,
     initialDestination: AuthDestination = AuthDestination.WELCOME,
     onToggleDarkMode: () -> Unit,
     onToggleLanguage: () -> Unit,
     onGoogleAuthSuccess: (FirebaseUser) -> Unit,
     onEnterGuestMode: (String) -> Unit
 ) {
-    val palette = remember(isDarkMode) { authPaletteFor(isDarkMode) }
+    val resolvedTheme = LocalAmpereTheme.current
+    val secondaryAccent = when {
+        themeConfig.isSimpleMode -> if (isDarkMode) Color(0xFF6D8299) else Color(0xFF64748B)
+        telemetry.temperatureC >= 39.5f -> Color(0xFFFF9100)
+        telemetry.temperatureC <= 34f -> Color(0xFF7C4DFF)
+        else -> telemetry.livingState.neonSecondary
+    }
+    val palette = remember(isDarkMode, activeAccent, secondaryAccent, resolvedTheme.background) {
+        authPaletteFor(
+            isDark = isDarkMode,
+            primaryAccent = activeAccent,
+            secondaryAccent = secondaryAccent,
+            appBackground = resolvedTheme.background
+        )
+    }
+    val backdropState = rememberLiquidGlassBackdropState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    // Smooth ambient drift matching the app's thermal/prism palette (disabled in Simple or Reduce Animation)
+    val driftActive = !themeConfig.reduceAnimation && !themeConfig.isSimpleMode
+    val infiniteTransition = rememberInfiniteTransition(label = "authAmbientDrift")
+    val driftX by if (driftActive) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "driftX"
+        )
+    } else {
+        remember { mutableStateOf(0.5f) }
+    }
+    val driftY by if (driftActive) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 15000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "driftY"
+        )
+    } else {
+        remember { mutableStateOf(0.5f) }
+    }
 
     var destination by rememberSaveable { mutableStateOf(initialDestination) }
     var isGoogleLoading by remember { mutableStateOf(false) }
@@ -117,14 +182,75 @@ fun AuthFlowScreen(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.background)
-            .imePadding()
-            .navigationBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdropState) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .navigationBarsPadding()
+        ) {
+            // Layer 0: Dynamic app thermal + animated prism backdrop recorded for Liquid Glass cards
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .liquidGlassBackdropSource(backdropState)
+                    .thermalLiquidGlassBackground(
+                        temperatureC = telemetry.temperatureC,
+                        isDarkMode = isDarkMode,
+                        glowIntensity = if (themeConfig.isSimpleMode) 0f else themeConfig.glowIntensity,
+                        criticalTempThreshold = 42.0f,
+                        normalTempThreshold = 34.0f
+                    )
+                    .drawBehind {
+                        if (!themeConfig.isSimpleMode) {
+                            val glowScale = themeConfig.glowIntensity.coerceIn(0.2f, 1.2f)
+                            // Drifting primary thermal aura
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        activeAccent.copy(alpha = (if (isDarkMode) 0.26f else 0.18f) * glowScale),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(
+                                        x = size.width * (0.18f + 0.64f * driftX),
+                                        y = size.height * (0.14f + 0.24f * driftY)
+                                    ),
+                                    radius = size.width * 0.78f
+                                )
+                            )
+                            // Opposite drifting secondary prism orb
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        secondaryAccent.copy(alpha = (if (isDarkMode) 0.22f else 0.15f) * glowScale),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(
+                                        x = size.width * (0.86f - 0.68f * driftX),
+                                        y = size.height * (0.84f - 0.26f * driftY)
+                                    ),
+                                    radius = size.width * 0.72f
+                                )
+                            )
+                            // Soft teal-emerald energy pulse orb echoing Volt Core live telemetry
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF00C7BE).copy(alpha = (if (isDarkMode) 0.14f else 0.10f) * glowScale),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(
+                                        x = size.width * (0.24f + 0.48f * (1f - driftY)),
+                                        y = size.height * (0.72f - 0.30f * driftX)
+                                    ),
+                                    radius = size.width * 0.62f
+                                )
+                            )
+                        }
+                    }
+            )
+
+            Column(modifier = Modifier.fillMaxSize()) {
             AuthTopControlsBar(
                 palette = palette,
                 showBack = destination != AuthDestination.WELCOME,
@@ -297,6 +423,7 @@ fun AuthFlowScreen(
                 isArabic = isArabic,
                 onDismiss = { showResetSheet = false }
             )
+        }
         }
     }
 }
@@ -866,7 +993,7 @@ private fun ResetPasswordSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (palette.isDark) Color(0xFF0E1117) else Color.White,
+        containerColor = if (palette.isDark) palette.background.copy(alpha = 0.96f) else Color(0xF8FFFFFF),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

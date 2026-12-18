@@ -65,8 +65,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.liquidglass.GlassShadow
+import com.example.ui.liquidglass.Highlight
+import com.example.ui.liquidglass.Lens
+import com.example.ui.liquidglass.LiquidGlassDefaults
+import com.example.ui.liquidglass.liquidGlass
+import com.example.ui.theme.LocalAmpereTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.example.ui.theme.TactileRoyalBlue
 
 enum class AuthDestination {
     WELCOME,
@@ -93,6 +100,7 @@ data class AuthPalette(
     val textSecondary: Color,
     val textMuted: Color,
     val cyanPrimary: Color,
+    val secondaryAccent: Color,
     val cyanSoftBg: Color,
     val cyanBorder: Color,
     val topControlBg: Color,
@@ -104,48 +112,55 @@ data class AuthPalette(
     val successText: Color
 )
 
-fun authPaletteFor(isDark: Boolean): AuthPalette = if (isDark) {
+fun authPaletteFor(
+    isDark: Boolean,
+    primaryAccent: Color = if (isDark) Color(0xFF448AFF) else TactileRoyalBlue,
+    secondaryAccent: Color = if (isDark) Color(0xFF7C4DFF) else Color(0xFF00B0FF),
+    appBackground: Color = if (isDark) Color(0xFF0B0E14) else Color(0xFFECEFF5)
+): AuthPalette = if (isDark) {
     AuthPalette(
         isDark = true,
-        background = Color(0xFF05070B),
-        cardBg = Color(0xEE101218),
-        cardBorder = Color(0x28FFFFFF),
-        fieldBg = Color(0xFF171A22),
-        fieldBorder = Color(0xFF2B303C),
+        background = appBackground,
+        cardBg = LiquidGlassDefaults.DarkSurfaceHex.copy(alpha = 0.62f),
+        cardBorder = LiquidGlassDefaults.GLASS_EDGE_COLOR.copy(alpha = 0.22f),
+        fieldBg = Color(0x66171C28),
+        fieldBorder = Color(0x38FFFFFF),
         textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFB5BDC9),
-        textMuted = Color(0xFF7D8796),
-        cyanPrimary = Color(0xFF33BFFF),
-        cyanSoftBg = Color(0x1633BFFF),
-        cyanBorder = Color(0x5533BFFF),
-        topControlBg = Color(0xFF11151E),
-        googleButtonBg = Color(0xFF151821),
-        googleButtonBorder = Color(0xFF2D3340),
-        errorBg = Color(0x24FF5252),
+        textSecondary = Color(0xFFC2CBD9),
+        textMuted = Color(0xFF8C97AA),
+        cyanPrimary = primaryAccent,
+        secondaryAccent = secondaryAccent,
+        cyanSoftBg = primaryAccent.copy(alpha = 0.14f),
+        cyanBorder = primaryAccent.copy(alpha = 0.45f),
+        topControlBg = Color(0x66151A25),
+        googleButtonBg = Color(0x66161B26),
+        googleButtonBorder = Color(0x33FFFFFF),
+        errorBg = Color(0x28FF5252),
         errorText = Color(0xFFFF8A80),
-        successBg = Color(0x2000E676),
+        successBg = Color(0x2200E676),
         successText = Color(0xFF69F0AE)
     )
 } else {
     AuthPalette(
         isDark = false,
-        background = Color(0xFFEEF4FA),
-        cardBg = Color(0xF5FFFFFF),
-        cardBorder = Color(0x220F172A),
-        fieldBg = Color(0xFFF3F6FA),
-        fieldBorder = Color(0xFFD2DCE8),
+        background = appBackground,
+        cardBg = LiquidGlassDefaults.LightSurfaceHex.copy(alpha = 0.72f),
+        cardBorder = Color(0x33FFFFFF),
+        fieldBg = Color(0xCCEEF3FA),
+        fieldBorder = Color(0x4464748B),
         textPrimary = Color(0xFF0F172A),
         textSecondary = Color(0xFF475569),
         textMuted = Color(0xFF64748B),
-        cyanPrimary = Color(0xFF0EA5E9),
-        cyanSoftBg = Color(0x140EA5E9),
-        cyanBorder = Color(0x550EA5E9),
-        topControlBg = Color(0xEEFFFFFF),
-        googleButtonBg = Color(0xFFFFFFFF),
-        googleButtonBorder = Color(0xFFD2DCE8),
-        errorBg = Color(0x16DC2626),
+        cyanPrimary = primaryAccent,
+        secondaryAccent = secondaryAccent,
+        cyanSoftBg = primaryAccent.copy(alpha = 0.12f),
+        cyanBorder = primaryAccent.copy(alpha = 0.42f),
+        topControlBg = Color(0xCCFFFFFF),
+        googleButtonBg = Color(0xE6FFFFFF),
+        googleButtonBorder = Color(0x3364748B),
+        errorBg = Color(0x18DC2626),
         errorText = Color(0xFFB91C1C),
-        successBg = Color(0x16059669),
+        successBg = Color(0x18059669),
         successText = Color(0xFF047857)
     )
 }
@@ -271,12 +286,12 @@ fun AuthCardShell(
                     )
                 )
 
-                // Peeking blue/indigo shapes behind the floating card
+                // Peeking dynamic gradient shapes behind the floating Liquid Glass card
                 when (blobPlacement) {
                     AuthBlobPlacement.LEFT_PEEK -> {
                         drawCircle(
                             brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFF33A1FF), Color(0xFF5D6FE8)),
+                                colors = listOf(palette.cyanPrimary, palette.secondaryAccent),
                                 start = Offset(-size.width * 0.18f, size.height * 0.18f),
                                 end = Offset(size.width * 0.10f, size.height * 0.58f)
                             ),
@@ -287,7 +302,7 @@ fun AuthCardShell(
                     AuthBlobPlacement.BOTTOM_RIGHT_PEEK -> {
                         drawCircle(
                             brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFF359BFF), Color(0xFF7063E8)),
+                                colors = listOf(palette.cyanPrimary, palette.secondaryAccent),
                                 start = Offset(size.width * 0.65f, size.height * 0.42f),
                                 end = Offset(size.width * 1.1f, size.height * 1.05f)
                             ),
@@ -298,7 +313,7 @@ fun AuthCardShell(
                     AuthBlobPlacement.TOP_ARC -> {
                         drawCircle(
                             brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFF34B3FF), Color(0xFF5579E6)),
+                                colors = listOf(palette.cyanPrimary, palette.secondaryAccent),
                                 start = Offset(size.width * 0.2f, -size.height * 0.08f),
                                 end = Offset(size.width * 0.8f, size.height * 0.12f)
                             ),
@@ -314,14 +329,14 @@ fun AuthCardShell(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = if (palette.isDark) 24.dp else 14.dp,
-                    shape = shape,
-                    ambientColor = palette.cyanPrimary.copy(alpha = 0.22f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f)
+                .liquidGlass(
+                    isDark = palette.isDark,
+                    cornerRadius = 30.dp,
+                    highlight = Highlight.Default,
+                    shadow = GlassShadow.Default,
+                    lens = Lens.Default
                 )
                 .clip(shape)
-                .background(palette.cardBg)
                 .border(1.dp, palette.cardBorder, shape)
         ) {
             if (clipCloudInside && blobPlacement == AuthBlobPlacement.TOP_LEFT_CLOUD) {
@@ -332,7 +347,7 @@ fun AuthCardShell(
                         .align(Alignment.TopStart)
                 ) {
                     val cloudBrush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF36C2FF), Color(0xFF28A9FA))
+                        colors = listOf(palette.cyanPrimary, palette.secondaryAccent)
                     )
                     drawCircle(
                         brush = cloudBrush,
