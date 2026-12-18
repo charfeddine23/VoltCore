@@ -118,7 +118,10 @@ fun TopFadeBlur(
                 .fillMaxWidth()
                 .height(height + TopFadeBlurSpec.FADE_RUN)
                 .onGloballyPositioned { coords ->
-                    rootPos = coords.positionInRoot()
+                    val pos = coords.positionInRoot()
+                    if (rootPos != pos) {
+                        rootPos = pos
+                    }
                 }
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
@@ -141,13 +144,15 @@ fun TopFadeBlur(
                         this.clip = true
                     }
                     .drawBehind {
-                        val dx = resolvedBackdrop.rootOffset.x - rootPos.x
-                        val dy = resolvedBackdrop.rootOffset.y - rootPos.y
-                        drawIntoCanvas { canvas ->
-                            canvas.save()
-                            canvas.translate(dx, dy)
-                            drawLayer(resolvedBackdrop.layer)
-                            canvas.restore()
+                        if (!resolvedBackdrop.isRecording) {
+                            val dx = resolvedBackdrop.rootOffset.x - rootPos.x
+                            val dy = resolvedBackdrop.rootOffset.y - rootPos.y
+                            drawIntoCanvas { canvas ->
+                                canvas.save()
+                                canvas.translate(dx, dy)
+                                drawLayer(resolvedBackdrop.layer)
+                                canvas.restore()
+                            }
                         }
                     }
             )

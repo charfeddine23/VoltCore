@@ -103,6 +103,8 @@ object LiquidGlassDefaults {
 class LiquidGlassBackdropState(val layer: GraphicsLayer) {
     var rootOffset by mutableStateOf(Offset.Zero)
     var hasContent by mutableStateOf(false)
+    @Volatile
+    var isRecording: Boolean = false
 }
 
 @Composable
@@ -119,15 +121,29 @@ val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState
  */
 fun Modifier.liquidGlassBackdropSource(backdropState: LiquidGlassBackdropState): Modifier = this
     .onGloballyPositioned { coords ->
-        backdropState.rootOffset = coords.positionInRoot()
+        val pos = coords.positionInRoot()
+        if (backdropState.rootOffset != pos) {
+            backdropState.rootOffset = pos
+        }
     }
     .drawWithCache {
         onDrawWithContent {
-            val layer = backdropState.layer
-            layer.record {
-                this@onDrawWithContent.drawContent()
+            if (backdropState.isRecording) {
+                drawContent()
+                return@onDrawWithContent
             }
-            backdropState.hasContent = true
+            val layer = backdropState.layer
+            backdropState.isRecording = true
+            try {
+                layer.record {
+                    this@onDrawWithContent.drawContent()
+                }
+            } finally {
+                backdropState.isRecording = false
+            }
+            if (!backdropState.hasContent) {
+                backdropState.hasContent = true
+            }
             drawLayer(layer)
         }
     }
@@ -213,6 +229,7 @@ fun Modifier.liquidGlass(
     isDark: Boolean,
     cornerRadius: Dp = 20.dp,
     backdropState: LiquidGlassBackdropState? = null,
+    useBackdrop: Boolean = true,
     lens: Lens? = Lens.Default,
     highlight: Highlight = Highlight.Default,
     shadow: GlassShadow = GlassShadow.Default,
@@ -222,9 +239,13 @@ fun Modifier.liquidGlass(
     settingsOverride: LiquidGlassAppSettings? = null
 ): Modifier = composed {
     val settings = settingsOverride ?: LocalLiquidGlassSettings.current
-    val resolvedBackdrop = backdropState ?: LocalLiquidGlassBackdrop.current
+    val resolvedBackdrop = if (useBackdrop) (backdropState ?: LocalLiquidGlassBackdrop.current) else null
     val density = LocalDensity.current
-    val localBackdropLayer = rememberGraphicsLayer()
+    val canSampleBackdrop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        useBackdrop &&
+        settings.useDynamicBlur &&
+        resolvedBackdrop != null
+    val localBackdropLayer: GraphicsLayer? = if (canSampleBackdrop) rememberGraphicsLayer() else null
     var surfaceRootPos by remember { mutableStateOf(Offset.Zero) }
     var surfaceSize by remember { mutableStateOf(Size.Zero) }
 
@@ -242,10 +263,8 @@ fun Modifier.liquidGlass(
         else -> LiquidGlassDefaults.surfaceColor(isDark, surfaceOpacity)
     }
 
-    val useLiveBackdrop = settings.useDynamicBlur && resolvedBackdrop != null && resolvedBackdrop.hasContent
+    val useLiveBackdrop = canSampleBackdrop && resolvedBackdrop.hasContent && localBackdropLayer != null
     val useLensNow = useLiveBackdrop && settings.useLensRefraction && lens != null
-
-    val shape: Shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     val renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && useLiveBackdrop && surfaceSize.width > 2f && surfaceSize.height > 2f) {
         remember(
@@ -258,18 +277,20 @@ fun Modifier.liquidGlass(
         ) {
             val effLensHeight = lens?.effectiveHeightPx(density.density, scale) ?: 0f
             val effLensAmount = lens?.effectiveAmountPx(density.density, scale) ?: 0f
-            createLiquidGlassRenderEffect(
-                blurPx = blurPx,
-                saturation = LiquidGlassDefaults.SATURATION,
-                useLens = useLensNow,
-                widthPx = surfaceSize.width,
-                heightPx = surfaceSize.height,
-                cornerRadiusPx = cornerPx,
-                refractionHeightPx = effLensHeight,
-                refractionAmountPx = effLensAmount,
-                depthEffect = lens?.depthEffect ?: true,
-                chromaticAberration = lens?.chromaticAberration ?: true
-            ).asComposeRenderEffect()
+            runCatching {
+                createLiquidGlassRenderEffect(
+                    blurPx = blurPx,
+                    saturation = LiquidGlassDefaults.SATURATION,
+                    useLens = useLensNow,
+                    widthPx = surfaceSize.width,
+                    heightPx = surfaceSize.height,
+                    cornerRadiusPx = cornerPx,
+                    refractionHeightPx = effLensHeight,
+                    refractionAmountPx = effLensAmount,
+                    depthEffect = lens?.depthEffect ?: true,
+                    chromaticAberration = lens?.chromaticAberration ?: true
+                ).asComposeRenderEffect()
+            }.getOrNull()
         }
     } else {
         null
@@ -305,10 +326,10 @@ fun Modifier.liquidGlass(
         Modifier
     }
 
-    val backdropRenderLayer = if (useLiveBackdrop && renderEffect != null && resolvedBackdrop != null) {
+    val backdropRenderLayer = if (useLiveBackdrop && renderEffect != null && resolvedBackdrop != null && localBackdropLayer != null) {
         val clipRoundPath = remember { Path() }
         Modifier.drawWithContent {
-            if (size.width > 2f && size.height > 2f) {
+            if (size.width > 2f && size.height > 2f && !resolvedBackdrop.isRecording) {
                 val rect = Rect(Offset.Zero, size)
                 val cr = CornerRadius(cornerPx, cornerPx)
                 clipRoundPath.reset()
@@ -333,8 +354,16 @@ fun Modifier.liquidGlass(
 
     this
         .onGloballyPositioned { coords ->
-            surfaceRootPos = coords.positionInRoot()
-            surfaceSize = coords.size.toSize()
+            if (canSampleBackdrop) {
+                val newPos = coords.positionInRoot()
+                if (surfaceRootPos != newPos) {
+                    surfaceRootPos = newPos
+                }
+                val newSize = coords.size.toSize()
+                if (surfaceSize != newSize) {
+                    surfaceSize = newSize
+                }
+            }
         }
         .then(shadowModifier)
         .then(backdropRenderLayer)

@@ -65,7 +65,12 @@ class MainActivity : ComponentActivity() {
 
             DisposableEffect(Unit) {
                 val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUser = auth.currentUser
+                    val signedIn = auth.currentUser
+                    if (signedIn != null) {
+                        VoltCoreAuthManager.clearGuestSession(this@MainActivity)
+                        guestSession = VoltCoreAuthManager.GuestSession()
+                    }
+                    currentUser = signedIn
                 }
                 runCatching { Firebase.auth.addAuthStateListener(listener) }
                 onDispose {
@@ -104,30 +109,38 @@ class MainActivity : ComponentActivity() {
                     val user = currentUser!!
                     val uid = user.uid
                     key(uid) {
-                        val cloudVm: CloudSyncViewModel = viewModel(
-                            key = uid,
-                            factory = viewModelFactory {
-                                initializer {
-                                    CloudSyncViewModel(
-                                        VoltCoreFirestoreRepository(applicationContext)
-                                    )
+                        val cloudRepository = remember(uid) {
+                            runCatching { VoltCoreFirestoreRepository(applicationContext) }.getOrNull()
+                        }
+                        val cloudVm: CloudSyncViewModel? = if (cloudRepository != null) {
+                            viewModel(
+                                key = uid,
+                                factory = viewModelFactory {
+                                    initializer {
+                                        CloudSyncViewModel(cloudRepository)
+                                    }
                                 }
-                            }
-                        )
-                        val profileState by cloudVm.profileState.collectAsStateWithLifecycle()
-
-                        LaunchedEffect(uid) {
-                            cloudVm.upsertProfile(
-                                user = user,
-                                preferredLanguage = themeConfig.appLanguage.code,
-                                darkMode = themeConfig.isDarkMode
                             )
+                        } else {
+                            null
                         }
 
-                        LaunchedEffect(profileState) {
-                            val loaded = (profileState as? CloudUiState.Success)?.data
-                            if (loaded != null && loaded.displayName.isNotBlank()) {
-                                viewModel.updateOwnerName(loaded.displayName)
+                        if (cloudVm != null) {
+                            val profileState by cloudVm.profileState.collectAsStateWithLifecycle()
+
+                            LaunchedEffect(uid) {
+                                cloudVm.upsertProfile(
+                                    user = user,
+                                    preferredLanguage = themeConfig.appLanguage.code,
+                                    darkMode = themeConfig.isDarkMode
+                                )
+                            }
+
+                            LaunchedEffect(profileState) {
+                                val loaded = (profileState as? CloudUiState.Success)?.data
+                                if (loaded != null && loaded.displayName.isNotBlank()) {
+                                    viewModel.updateOwnerName(loaded.displayName)
+                                }
                             }
                         }
 
@@ -136,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             cloudUserEmail = user.email,
                             isGuestMode = false,
                             onUpdateCloudOwnerName = { newName ->
-                                cloudVm.updateDisplayName(newName)
+                                cloudVm?.updateDisplayName(newName)
                             },
                             onSignOutRequested = {
                                 VoltCoreAuthManager.signOut(

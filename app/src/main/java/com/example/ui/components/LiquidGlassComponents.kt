@@ -95,6 +95,7 @@ fun LiquidGlassCard(
                 // Keep individual scrolling cards ultra-smooth; real backdrop sampling runs on
                 // TopFadeBlur, FrostedTopBar, FloatingBottomBar, SelectionPill & LiquidGlassLab.
                 backdropState = null,
+                useBackdrop = false,
                 lens = if (glassSettings.liquidGlass && !glassSettings.glassPerformance) Lens.Default else null,
                 highlight = Highlight.Default,
                 shadow = if (isSimple) GlassShadow.None else GlassShadow.Default,
