@@ -2,30 +2,44 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -35,47 +49,36 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.CyberHapticsEngine
-import com.example.data.GraphicsMode
-import com.example.ui.theme.OutfitFontFamily
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import com.example.ui.components.CyberSkinVaultDialog
+import com.example.ui.components.FloatingBottomBarSpec
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.InAppUpdateDialog
+import com.example.ui.components.LiquidGlassLabDialog
 import com.example.ui.components.LuxurySettingsDrawer
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.NavigationTab
-import com.example.ui.components.PremiumRedeemDialog
-import com.example.ui.components.ThemeEngineDialog
 import com.example.ui.components.UnsupportedModeDialog
 import com.example.ui.components.thermalLiquidGlassBackground
+import com.example.ui.liquidglass.FrostedTopBarSpec
+import com.example.ui.liquidglass.LocalLiquidGlassBackdrop
+import com.example.ui.liquidglass.liquidGlassBackdropSource
+import com.example.ui.liquidglass.rememberLiquidGlassBackdropState
 import com.example.ui.screens.Page1LivingBatteryScreen
 import com.example.ui.screens.Page3BatterySohScreen
 import com.example.ui.screens.Page4CableDnaScreen
 import com.example.ui.screens.Page5MySpaceScreen
 import com.example.ui.theme.LocalAmpereTheme
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.NeumorphBgDark
-import com.example.ui.theme.NeumorphBgLight
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.TactileRoyalBlue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun AmperePulseApp(viewModel: AmperePulseViewModel) {
@@ -93,9 +96,7 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsMenuOpen.collectAsStateWithLifecycle()
-    val isSkinVaultOpen by viewModel.isSkinVaultOpen.collectAsStateWithLifecycle()
-    val isRedeemDialogOpen by viewModel.isRedeemDialogOpen.collectAsStateWithLifecycle()
-    val isThemeEngineOpen by viewModel.isThemeEngineOpen.collectAsStateWithLifecycle()
+    val isLiquidGlassLabOpen by viewModel.isLiquidGlassLabOpen.collectAsStateWithLifecycle()
     val appUsageSnapshot by viewModel.appUsageSnapshot.collectAsStateWithLifecycle()
     val userAccount by viewModel.userAccount.collectAsStateWithLifecycle()
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
@@ -109,200 +110,186 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
         viewModel.setMySpacePageActive(selectedTab == NavigationTab.MY_SPACE)
     }
 
-    // Handle back button: first close settings drawer, then return to BATTERY page
-    BackHandler(enabled = isSettingsOpen) {
+    // Back handling priority: close lab -> close drawer -> return to BATTERY tab
+    BackHandler(enabled = isLiquidGlassLabOpen) {
+        viewModel.toggleLiquidGlassLab(false)
+    }
+
+    BackHandler(enabled = !isLiquidGlassLabOpen && isSettingsOpen) {
         viewModel.toggleSettingsMenu(false)
     }
 
-    if (!isSettingsOpen && selectedTab != NavigationTab.BATTERY) {
+    if (!isLiquidGlassLabOpen && !isSettingsOpen && selectedTab != NavigationTab.BATTERY) {
         BackHandler {
             viewModel.selectTab(NavigationTab.BATTERY)
         }
     }
 
-    // Dynamic state-based primary accent color (calm in Simple Mode, classic executive in Pro Mode)
-    val rawActiveAccent = when (selectedTab) {
-        NavigationTab.BATTERY -> {
-            when {
-                telemetry.temperatureC >= 42f -> Color(0xFFFF3D00)
-                telemetry.temperatureC >= 39.5f -> Color(0xFFFF9100)
-                themeConfig.isUsingThemeEngine -> themeConfig.accentColor
-                telemetry.temperatureC <= 34f -> Color(0xFF00B0FF)
-                else -> telemetry.livingState.neonPrimary
-            }
-        }
-        else -> themeConfig.accentColor
-    }
+    // Clean thermal-aware accent for Light/Dark Liquid Glass UI (no custom themes, no Pro mode)
     val activeAccent = when {
         themeConfig.isSimpleMode -> if (isDark) Color(0xFF7B8FA6) else Color(0xFF475569)
-        themeConfig.isProMode -> if (isDark) Color(0xFF6C9BCF) else Color(0xFF2E5B88)
-        else -> rawActiveAccent
+        selectedTab == NavigationTab.BATTERY -> when {
+            telemetry.temperatureC >= 42f -> Color(0xFFFF3D00)
+            telemetry.temperatureC >= 39.5f -> Color(0xFFFF9100)
+            telemetry.temperatureC <= 34f -> Color(0xFF00B0FF)
+            else -> telemetry.livingState.neonPrimary
+        }
+        else -> if (isDark) Color(0xFF448AFF) else TactileRoyalBlue
     }
 
     MyApplicationTheme(
         isDarkMode = isDark,
         accentColor = activeAccent,
-        activeThemeId = themeConfig.activeThemeId,
         graphicsMode = themeConfig.graphicsMode,
-        appLanguage = themeConfig.appLanguage
+        appLanguage = themeConfig.appLanguage,
+        themeConfig = themeConfig
     ) {
         val resolvedTheme = LocalAmpereTheme.current
-        val rootBg = if (resolvedTheme.themeId != null) resolvedTheme.background
-        else if (isDark) NeumorphBgDark else NeumorphBgLight
+        val rootBg = resolvedTheme.background
+        val backdropState = rememberLiquidGlassBackdropState()
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (selectedTab == NavigationTab.BATTERY) {
-                        Modifier.thermalLiquidGlassBackground(
-                            temperatureC = telemetry.temperatureC,
-                            isDarkMode = isDark,
-                            glowIntensity = when {
-                                themeConfig.isSimpleMode -> 0f
-                                themeConfig.isProMode -> 0.35f
-                                else -> themeConfig.glowIntensity
-                            },
-                            criticalTempThreshold = 42.0f,
-                            normalTempThreshold = 34.0f
-                        )
-                    } else if (themeConfig.isSimpleMode) {
-                        Modifier.background(rootBg)
-                    } else {
-                        Modifier
-                            .background(rootBg)
-                            .graphicsLayer { clip = false }
-                            .drawBehind {
-                                val auraAlphaScale = if (themeConfig.isProMode) 0.35f else 1f
-                                val auraColor = activeAccent
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = if (isDark) {
-                                            listOf(
-                                                auraColor.copy(alpha = 0.08f * themeConfig.glowIntensity * auraAlphaScale),
-                                                auraColor.copy(alpha = 0.02f * auraAlphaScale),
-                                                Color.Transparent
-                                            )
-                                        } else {
-                                            listOf(
-                                                auraColor.copy(alpha = 0.05f * themeConfig.glowIntensity * auraAlphaScale),
-                                                Color.Transparent
-                                            )
-                                        },
-                                        center = Offset(size.width * 0.5f, size.height * 0.16f),
-                                        radius = size.width * 0.85f
-                                    )
-                                )
-                            }
-                    }
-                )
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Luxury 3-Line Top Settings Header Bar with Dark Mode Toggle & Cyber Vault Button
-                val isArabic = themeConfig.appLanguage.isArabic
-                LuxuryTopBar(
-                    title = "VOLT CORE",
-                    subtitle = when (selectedTab) {
-                        NavigationTab.BATTERY -> if (isArabic) "مراقبة الطاقة اللحظية" else "Real-Time Power Telemetry"
-                        NavigationTab.BATTERY_SOH -> if (isArabic) "صحة الخلية ودورات الشحن" else "Cell Health & Cycle Analytics"
-                        NavigationTab.CABLE_DNA -> if (isArabic) "فحص الكابل وبروتوكول الشحن" else "Cable & Protocol Diagnostics"
-                        NavigationTab.MY_SPACE -> if (isArabic) "وحدة القياس الحية والسجل" else "Live Oscilloscope & Logs"
-                    },
-                    isMenuOpen = isSettingsOpen,
-                    onMenuToggle = { viewModel.toggleSettingsMenu(!isSettingsOpen) },
-                    themeConfig = themeConfig,
-                    isGraphicsLockedLowEnd = deviceProfile.isLowEndDevice,
-                    onCycleGraphicsMode = {
-                        CyberHapticsEngine.triggerTactileTick(hostContext)
-                        val nextMode = when (themeConfig.graphicsMode) {
-                            GraphicsMode.STANDARD -> GraphicsMode.SIMPLE
-                            GraphicsMode.SIMPLE -> GraphicsMode.PRO
-                            GraphicsMode.PRO -> GraphicsMode.STANDARD
-                        }
-                        viewModel.updateThemeConfig(
-                            themeConfig.copy(
-                                graphicsMode = nextMode,
-                                samplingIntervalMs = if (nextMode == GraphicsMode.PRO) 10L else 1000L
-                            )
-                        )
-                    },
-                    onOpenRedeemDialog = { viewModel.toggleRedeemDialog(true) }
-                )
+        val density = LocalDensity.current
+        val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+        val navBarsBottomDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val navBarsBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+        val topOverlayPadding = statusBarTopDp + FrostedTopBarSpec.TopBarContentHeight + 12.dp
+        val bottomOverlayPadding = maxOf(navBarsBottomDp, FloatingBottomBarSpec.GESTURE_BAR_FLOOR) +
+            FloatingBottomBarSpec.NAV_BAR_LIFT +
+            FloatingBottomBarSpec.PILL_INSET * 2 +
+            FloatingBottomBarSpec.TAB_VERTICAL_PADDING * 2 +
+            FloatingBottomBarSpec.TAB_ICON_SIZE + 26.dp
 
-                // 5-Page Content with High-Performance Spring Transitions
-                // Right-half swipe-left sensor (excludes bottom FloatingGlassNavBar & nav insets cleanly)
-                val density = LocalDensity.current
-                val navBarsBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-                val bottomBannerExclusionPx = with(density) { 86.dp.toPx() } + navBarsBottomPx
-                val swipeTriggerPx = with(density) { 30.dp.toPx() }
-
-                val isRtlLayout = themeConfig.appLanguage.isArabic
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdropState) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Layer 0: Recorded live backdrop source (background + scrolling pages)
+                // FrostedTopBar, TopFadeBlur, FloatingGlassNavBar, GlassSelectionPill & Drawer blur/refract REAL pixels beneath them!
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .widthIn(max = 680.dp)
-                        .align(Alignment.CenterHorizontally)
-                        .fillMaxWidth()
-                        .padding(bottom = 74.dp)
-                        .pointerInput(isSettingsOpen, bottomBannerExclusionPx, isRtlLayout) {
-                            if (isSettingsOpen) return@pointerInput
-                            val touchSlop = viewConfiguration.touchSlop
-                            coroutineScope {
-                                while (isActive) {
-                                    awaitPointerEventScope {
-                                        val down = awaitFirstDown(
-                                            requireUnconsumed = false,
-                                            pass = PointerEventPass.Main
+                        .fillMaxSize()
+                        .liquidGlassBackdropSource(backdropState)
+                        .then(
+                            if (selectedTab == NavigationTab.BATTERY) {
+                                Modifier.thermalLiquidGlassBackground(
+                                    temperatureC = telemetry.temperatureC,
+                                    isDarkMode = isDark,
+                                    glowIntensity = if (themeConfig.isSimpleMode) 0f else themeConfig.glowIntensity,
+                                    criticalTempThreshold = 42.0f,
+                                    normalTempThreshold = 34.0f
+                                )
+                            } else if (themeConfig.isSimpleMode) {
+                                Modifier.background(rootBg)
+                            } else {
+                                Modifier
+                                    .background(rootBg)
+                                    .graphicsLayer { clip = false }
+                                    .drawBehind {
+                                        val auraColor = activeAccent
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = if (isDark) {
+                                                    listOf(
+                                                        auraColor.copy(alpha = 0.14f * themeConfig.glowIntensity),
+                                                        auraColor.copy(alpha = 0.04f),
+                                                        Color.Transparent
+                                                    )
+                                                } else {
+                                                    listOf(
+                                                        auraColor.copy(alpha = 0.10f * themeConfig.glowIntensity),
+                                                        Color.Transparent
+                                                    )
+                                                },
+                                                center = Offset(size.width * 0.5f, size.height * 0.16f),
+                                                radius = size.width * 0.90f
+                                            )
                                         )
-                                        // Match Alignment.CenterEnd edge: Left half in RTL Arabic, Right half in LTR English
-                                        val inDrawerEdgeHalf = if (isRtlLayout) {
-                                            down.position.x <= size.width * 0.5f
-                                        } else {
-                                            down.position.x >= size.width * 0.5f
-                                        }
-                                        val aboveBottomBanner = down.position.y <= (size.height - bottomBannerExclusionPx)
-                                        if (!inDrawerEdgeHalf || !aboveBottomBanner) {
-                                            return@awaitPointerEventScope
-                                        }
+                                        // Subtle prism orb at bottom to make bottom glass bar refraction visible
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    Color(0xFF00C7BE).copy(alpha = if (isDark) 0.12f else 0.09f),
+                                                    Color.Transparent
+                                                ),
+                                                center = Offset(size.width * 0.22f, size.height * 0.88f),
+                                                radius = size.width * 0.65f
+                                            )
+                                        )
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    Color(0xFFAF52DE).copy(alpha = if (isDark) 0.11f else 0.08f),
+                                                    Color.Transparent
+                                                ),
+                                                center = Offset(size.width * 0.80f, size.height * 0.86f),
+                                                radius = size.width * 0.60f
+                                            )
+                                        )
+                                    }
+                            }
+                        )
+                ) {
+                    val bottomBannerExclusionPx = with(density) { 96.dp.toPx() } + navBarsBottomPx
+                    val swipeTriggerPx = with(density) { 30.dp.toPx() }
+                    val isRtlLayout = themeConfig.appLanguage.isArabic
 
-                                        val startX = down.position.x
-                                        val startY = down.position.y
-
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Main)
-                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                            if (!change.pressed || change.isConsumed) break
-
-                                            val totalDx = change.position.x - startX
-                                            val totalDy = change.position.y - startY
-
-                                            // Yield cleanly if user is scrolling vertically
-                                            if (abs(totalDy) > touchSlop && abs(totalDy) >= abs(totalDx)) {
-                                                break
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.TopCenter)
+                            .fillMaxSize()
+                            .padding(top = topOverlayPadding, bottom = bottomOverlayPadding)
+                            .pointerInput(isSettingsOpen, isLiquidGlassLabOpen, bottomBannerExclusionPx, isRtlLayout) {
+                                if (isSettingsOpen || isLiquidGlassLabOpen) return@pointerInput
+                                val touchSlop = viewConfiguration.touchSlop
+                                coroutineScope {
+                                    while (isActive) {
+                                        awaitPointerEventScope {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Main
+                                            )
+                                            val inDrawerEdgeHalf = if (isRtlLayout) {
+                                                down.position.x <= size.width * 0.5f
+                                            } else {
+                                                down.position.x >= size.width * 0.5f
+                                            }
+                                            val aboveBottomBanner = down.position.y <= (size.height - bottomBannerExclusionPx)
+                                            if (!inDrawerEdgeHalf || !aboveBottomBanner) {
+                                                return@awaitPointerEventScope
                                             }
 
-                                            // Open Settings drawer on deliberate inward edge swipe
-                                            val swipeTriggered = if (isRtlLayout) totalDx > swipeTriggerPx else totalDx < -swipeTriggerPx
-                                            if (swipeTriggered && abs(totalDx) > abs(totalDy) * 1.35f) {
-                                                change.consume()
-                                                CyberHapticsEngine.triggerTactileTick(hostContext)
-                                                viewModel.toggleSettingsMenu(true)
-                                                break
+                                            val startX = down.position.x
+                                            val startY = down.position.y
+
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                if (!change.pressed || change.isConsumed) break
+
+                                                val totalDx = change.position.x - startX
+                                                val totalDy = change.position.y - startY
+
+                                                if (abs(totalDy) > touchSlop && abs(totalDy) >= abs(totalDx)) {
+                                                    break
+                                                }
+
+                                                val swipeTriggered = if (isRtlLayout) totalDx > swipeTriggerPx else totalDx < -swipeTriggerPx
+                                                if (swipeTriggered && abs(totalDx) > abs(totalDy) * 1.35f) {
+                                                    change.consume()
+                                                    CyberHapticsEngine.triggerTactileTick(hostContext)
+                                                    viewModel.toggleSettingsMenu(true)
+                                                    break
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                ) {
-                    AnimatedContent(
+                    ) {
+                        AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
-                                if (themeConfig.isSimpleMode) {
-                                    fadeIn(androidx.compose.animation.core.tween(120)) togetherWith
-                                        fadeOut(androidx.compose.animation.core.tween(90))
+                                if (themeConfig.isSimpleMode || themeConfig.reduceAnimation) {
+                                    fadeIn(snap()) togetherWith fadeOut(snap())
                                 } else {
                                     val isMovingForward = targetState.ordinal > initialState.ordinal
                                     val dirSign = if (isRtlLayout) -1 else 1
@@ -315,7 +302,7 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
                                             stiffness = 500f
                                         )
                                     ) + fadeIn(
-                                        animationSpec = androidx.compose.animation.core.tween(200)
+                                        animationSpec = tween(200)
                                     )).togetherWith(
                                         slideOutHorizontally(
                                             targetOffsetX = {
@@ -326,7 +313,7 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
                                                 stiffness = 500f
                                             )
                                         ) + fadeOut(
-                                            animationSpec = androidx.compose.animation.core.tween(150)
+                                            animationSpec = tween(150)
                                         )
                                     )
                                 }
@@ -352,7 +339,7 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
                                     themeConfig = themeConfig,
                                     cableResult = cableResult,
                                     deviceProfile = deviceProfile,
-                                    onRunDiagnosticSweep = { viewModel.runCableDiagnosticSweep(it) }
+                                    onRunDiagnosticSweep = { viewModel.runCableDiagnosticSweep() }
                                 )
                                 NavigationTab.MY_SPACE -> Page5MySpaceScreen(
                                     telemetry = telemetry,
@@ -364,104 +351,107 @@ fun AmperePulseApp(viewModel: AmperePulseViewModel) {
                                     themeConfig = themeConfig,
                                     userAccount = userAccount,
                                     deviceProfile = deviceProfile,
-                                    onUpdateOwnerName = { viewModel.updateOwnerName(it) },
-                                    onOpenRedeemDialog = { viewModel.toggleRedeemDialog(true) },
-                                    onAddVitalLog = { title, desc, tag, type ->
-                                        viewModel.addManualLog(title, desc, tag, type)
-                                    }
+                                    onUpdateOwnerName = { viewModel.updateOwnerName(it) }
                                 )
+                            }
+                        }
+
+                        if (themeConfig.showFpsOverlay && !themeConfig.isSimpleMode) {
+                            FpsOverlayBadge(
+                                accentColor = activeAccent,
+                                isDarkMode = isDark,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 12.dp)
+                            )
                         }
                     }
+                }
 
-                    if (themeConfig.showFpsOverlay && !themeConfig.isSimpleMode) {
-                        FpsOverlayBadge(
-                            accentColor = activeAccent,
-                            isDarkMode = isDark,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 6.dp, end = 12.dp)
+                // Layer 1: Floating Frosted Top Bar with TopFadeBlur & Liquid Glass Lab Button
+                val isArabic = themeConfig.appLanguage.isArabic
+                LuxuryTopBar(
+                    title = "VOLT CORE",
+                    subtitle = when (selectedTab) {
+                        NavigationTab.BATTERY -> if (isArabic) "مراقبة الطاقة اللحظية" else "Real-Time Power Telemetry"
+                        NavigationTab.BATTERY_SOH -> if (isArabic) "صحة الخلية ودورات الشحن" else "Cell Health & Cycle Analytics"
+                        NavigationTab.CABLE_DNA -> if (isArabic) "فحص الكابل وبروتوكول الشحن" else "Cable & Protocol Diagnostics"
+                        NavigationTab.MY_SPACE -> if (isArabic) "وحدة القياس الحية والسجل" else "Live Oscilloscope & Logs"
+                    },
+                    isMenuOpen = isSettingsOpen,
+                    onMenuToggle = { viewModel.toggleSettingsMenu(!isSettingsOpen) },
+                    themeConfig = themeConfig,
+                    isGraphicsLockedLowEnd = deviceProfile.isLowEndDevice,
+                    onToggleDarkMode = {
+                        CyberHapticsEngine.triggerTactileTick(hostContext)
+                        viewModel.updateThemeConfig(themeConfig.copy(isDarkMode = !isDark))
+                    },
+                    onOpenLiquidGlassLab = {
+                        CyberHapticsEngine.triggerTactileTick(hostContext)
+                        viewModel.toggleLiquidGlassLab(true)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+
+                // Layer 2: Floating Liquid Glass Bottom Navigation Bar with raised selection pill
+                FloatingGlassNavBar(
+                    selectedTab = selectedTab,
+                    onTabSelected = { viewModel.selectTab(it) },
+                    accentColor = activeAccent,
+                    isDarkMode = isDark,
+                    showLiquidDroplet = themeConfig.showLiquidDroplet,
+                    dropletDragNavigationEnabled = themeConfig.dropletDragNavigationEnabled,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
+                // Layer 3: Slide-Over Liquid Glass Settings Drawer
+                LuxurySettingsDrawer(
+                    isOpen = isSettingsOpen,
+                    onClose = { viewModel.toggleSettingsMenu(false) },
+                    themeConfig = themeConfig,
+                    deviceProfile = deviceProfile,
+                    onConfigChange = { viewModel.updateThemeConfig(it) },
+                    onOpenLiquidGlassLab = { viewModel.toggleLiquidGlassLab(true) },
+                    onResetLiquidGlassDefaults = { viewModel.resetLiquidGlassDefaults() },
+                    updateUiState = updateUiState,
+                    onCheckUpdates = {
+                        viewModel.checkForAppUpdates(
+                            openDialogImmediatelyOnManual = true,
+                            autoDownloadIfFound = true
                         )
-                    }
-                }
+                    },
+                    onOpenUpdateDialog = { viewModel.openUpdatePreviewDialog() },
+                    onTriggerUpdate = { viewModel.triggerAppUpdate(hostContext) },
+                    onCancelDownload = { viewModel.cancelAppUpdateDownload() }
+                )
+
+                // Interactive Liquid Glass Lab Dialog (مختبر الزجاج السائل)
+                LiquidGlassLabDialog(
+                    isOpen = isLiquidGlassLabOpen,
+                    themeConfig = themeConfig,
+                    onClose = { viewModel.toggleLiquidGlassLab(false) },
+                    onConfigChange = { viewModel.updateThemeConfig(it) },
+                    onResetDefaults = { viewModel.resetLiquidGlassDefaults() }
+                )
+
+                // Compact In-App Auto-Update Modal Dialog
+                InAppUpdateDialog(
+                    state = updateUiState,
+                    themeConfig = themeConfig,
+                    accentColor = activeAccent,
+                    onDismiss = { viewModel.dismissUpdateDialog() },
+                    onUpdateClick = { viewModel.triggerAppUpdate(hostContext) },
+                    onCancelDownload = { viewModel.cancelAppUpdateDownload() }
+                )
+
+                // Unsupported Hardware Graphics Mode Modal Alert
+                UnsupportedModeDialog(
+                    alert = unsupportedModeAlert,
+                    deviceProfile = deviceProfile,
+                    themeConfig = themeConfig,
+                    onDismiss = { viewModel.dismissUnsupportedModeAlert() }
+                )
             }
-
-            // Sleek Floating Navigation Bar anchored at bottom
-            FloatingGlassNavBar(
-                selectedTab = selectedTab,
-                onTabSelected = { viewModel.selectTab(it) },
-                accentColor = activeAccent,
-                isDarkMode = isDark,
-                showLiquidDroplet = themeConfig.showLiquidDroplet,
-                dropletDragNavigationEnabled = themeConfig.dropletDragNavigationEnabled,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-
-            // Luxury Slide-Over Settings Drawer
-            LuxurySettingsDrawer(
-                isOpen = isSettingsOpen,
-                onClose = { viewModel.toggleSettingsMenu(false) },
-                themeConfig = themeConfig,
-                deviceProfile = deviceProfile,
-                onConfigChange = { viewModel.updateThemeConfig(it) },
-                onOpenThemeEngine = { viewModel.toggleThemeEngine(true) },
-                onOpenSkinVault = { viewModel.toggleSkinVault(true) },
-                onOpenRedeemDialog = { viewModel.toggleRedeemDialog(true) },
-                updateUiState = updateUiState,
-                onCheckUpdates = {
-                    viewModel.checkForAppUpdates(
-                        openDialogImmediatelyOnManual = true,
-                        autoDownloadIfFound = true
-                    )
-                },
-                onOpenUpdateDialog = { viewModel.openUpdatePreviewDialog() },
-                onTriggerUpdate = { viewModel.triggerAppUpdate(hostContext) },
-                onCancelDownload = { viewModel.cancelAppUpdateDownload() }
-            )
-
-            // Compact In-App Auto-Update Modal Dialog
-            InAppUpdateDialog(
-                state = updateUiState,
-                themeConfig = themeConfig,
-                accentColor = activeAccent,
-                onDismiss = { viewModel.dismissUpdateDialog() },
-                onUpdateClick = { viewModel.triggerAppUpdate(hostContext) },
-                onCancelDownload = { viewModel.cancelAppUpdateDownload() }
-            )
-
-            // Premium Redeem Code Activation Dialog
-            PremiumRedeemDialog(
-                isOpen = isRedeemDialogOpen,
-                themeConfig = themeConfig,
-                onDismiss = { viewModel.toggleRedeemDialog(false) },
-                onRedeemCode = { code -> viewModel.redeemPremiumCode(code) }
-            )
-
-            // Theme Engine Studio Modal (60 Curated IDE & Liquid Glass Themes)
-            ThemeEngineDialog(
-                isOpen = isThemeEngineOpen,
-                onClose = { viewModel.toggleThemeEngine(false) },
-                themeConfig = themeConfig,
-                onSelectPreset = { preset -> viewModel.equipThemePreset(preset) },
-                onResetDefault = { viewModel.resetThemeEngineToDefault() }
-            )
-
-            // Cyber Skin (Liquid Glass Vault) Modal Dialog - متجر الأقنعة والثيمات السيبرانية
-            CyberSkinVaultDialog(
-                isOpen = isSkinVaultOpen,
-                onClose = { viewModel.toggleSkinVault(false) },
-                themeConfig = themeConfig,
-                onEquipSkin = { skin ->
-                    viewModel.equipCyberSkin(skin)
-                }
-            )
-
-            // Unsupported Hardware Graphics Mode Modal Alert
-            UnsupportedModeDialog(
-                alert = unsupportedModeAlert,
-                deviceProfile = deviceProfile,
-                themeConfig = themeConfig,
-                onDismiss = { viewModel.dismissUnsupportedModeAlert() }
-            )
         }
     }
 }

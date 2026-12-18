@@ -118,20 +118,18 @@ fun Page1LivingBatteryScreen(
     val isArabic = themeConfig.appLanguage.isArabic
     val state = telemetry.livingState
     val resolvedTheme = LocalAmpereTheme.current
-    val customTokens = resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode
+    val customTokens = resolvedTheme.isSimpleMode
 
     val primaryColor = when {
         resolvedTheme.isSimpleMode -> resolvedTheme.accent
-        resolvedTheme.isProMode -> lerp(state.neonPrimary, resolvedTheme.accent, 0.55f)
         else -> state.neonPrimary
     }
     val glow = when {
         resolvedTheme.isSimpleMode -> 0f
-        resolvedTheme.isProMode -> 0.35f
         else -> themeConfig.glowIntensity
     }
     val autoSensorsColor = when {
-        resolvedTheme.isSimpleMode || resolvedTheme.isProMode -> resolvedTheme.accent
+        resolvedTheme.isSimpleMode -> resolvedTheme.accent
         else -> TactileGreen
     }
     val textColor = if (customTokens) resolvedTheme.textPrimary else if (isDark) TextWhite else TextCharcoal
@@ -226,11 +224,8 @@ fun Page1LivingBatteryScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 PulsingNeonDot(color = primaryColor, sizeDp = 5.dp)
                             }
-                            val syncTag = if (themeConfig.isProMode) {
-                                if (isArabic) " • 10ms" else " • 10ms PRO"
-                            } else ""
                             Text(
-                                text = "${scienceProfile.phaseLabelAr} • $formattedTemp • ${String.format(Locale.US, "%.2f", scienceProfile.cRate)}C$syncTag",
+                                text = "${scienceProfile.phaseLabelAr} • $formattedTemp • ${String.format(Locale.US, "%.2f", scienceProfile.cRate)}C",
                                 fontFamily = PlusJakartaSansFontFamily,
                                 fontSize = 10.sp,
                                 color = subTextColor,
@@ -291,7 +286,7 @@ fun Page1LivingBatteryScreen(
                 isDarkMode = isDark,
                 sizeDp = 216.dp,
                 glowIntensity = glow,
-                ambientLiquidWaves = themeConfig.ambientLiquidWaves
+                reduceAnimation = themeConfig.reduceAnimation
             )
         }
 

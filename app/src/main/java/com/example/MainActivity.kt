@@ -9,8 +9,6 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.SettingsPreferencesManager
-import com.example.service.AlarmScheduler
 import com.example.service.TelemetryForegroundService
 import com.example.ui.AmperePulseApp
 import com.example.ui.AmperePulseViewModel
@@ -85,10 +83,8 @@ class MainActivity : ComponentActivity() {
         val bgEnabled = viewModel.themeConfig.value.backgroundServiceEnabled
         if (bgEnabled) {
             TelemetryForegroundService.startService(applicationContext)
-            AlarmScheduler.scheduleNextAlarm(applicationContext)
         } else {
             TelemetryForegroundService.stopService(applicationContext)
-            AlarmScheduler.cancelAlarm(applicationContext)
         }
     }
 

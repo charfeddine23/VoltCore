@@ -33,8 +33,6 @@ data class AppBatteryConsumption(
     val isHighDrain: Boolean,
     val isSystemApp: Boolean
 ) {
-    fun formattedDurationAr(): String = formattedDuration(isArabic = true)
-
     fun formattedDuration(isArabic: Boolean): String {
         val totalMinutes = (foregroundTimeMs / 60_000L).toInt()
         val hours = totalMinutes / 60

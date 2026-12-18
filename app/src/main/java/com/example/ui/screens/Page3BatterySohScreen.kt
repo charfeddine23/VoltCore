@@ -94,13 +94,9 @@ fun Page3BatterySohScreen(
     val isDark = themeConfig.isDarkMode
     val isArabic = themeConfig.appLanguage.isArabic
     val resolvedTheme = LocalAmpereTheme.current
-    val customTokens = resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode
+    val customTokens = resolvedTheme.isSimpleMode
 
-    val glow = when {
-        resolvedTheme.isSimpleMode -> 0f
-        resolvedTheme.isProMode -> 0.35f
-        else -> themeConfig.glowIntensity
-    }
+    val glow = if (resolvedTheme.isSimpleMode) 0f else themeConfig.glowIntensity
     val textColor = if (customTokens) resolvedTheme.textPrimary else if (isDark) TextWhite else TextCharcoal
     val subTextColor = if (customTokens) resolvedTheme.textSecondary else if (isDark) Color(0xFF94A3B8) else TextSlate
 

@@ -92,14 +92,6 @@ class CurrentCalibrationEngine(
     }
 
     /**
-     * Resets calibration to factory baseline (1.0x, 0.0 mA).
-     */
-    fun resetCalibration() {
-        multiplier = 1.0f
-        zeroOffsetMa = 0.0f
-    }
-
-    /**
      * Safely queries [BatteryManager] current and returns calibrated, EMA-filtered mA.
      * Returns 0 when hardware current reporting is unsupported or unavailable.
      */
@@ -188,39 +180,4 @@ class CurrentCalibrationEngine(
         filteredCurrentMa = smoothed
         return smoothed
     }
-
-    /**
-     * Force-triggers an immediate manual zero-point calibration against a known reference load.
-     */
-    fun performManualZeroCalibration(currentReadingMa: Float, expectedNominalMa: Float) {
-        val drift = currentReadingMa - expectedNominalMa
-        zeroOffsetMa = drift.coerceIn(-400f, 400f)
-        if (BuildConfig.DEBUG) {
-            runCatching { Log.i(TAG, "Manual Zero Calibration executed: Offset adjusted to $zeroOffsetMa mA") }
-        }
-    }
-
-    /**
-     * Returns a diagnostic snapshot of the engine state.
-     */
-    fun getTelemetryEngineStatus(): TelemetryEngineStatus {
-        return TelemetryEngineStatus(
-            rawHardwareMa = rawLastCurrentMa,
-            filteredMa = filteredCurrentMa ?: 0f,
-            multiplier = multiplier,
-            zeroOffsetMa = zeroOffsetMa,
-            isAutoCalibrating = false
-        )
-    }
 }
-
-/**
- * Diagnostic data snapshot from the [CurrentCalibrationEngine].
- */
-data class TelemetryEngineStatus(
-    val rawHardwareMa: Float,
-    val filteredMa: Float,
-    val multiplier: Float,
-    val zeroOffsetMa: Float,
-    val isAutoCalibrating: Boolean
-)

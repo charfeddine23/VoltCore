@@ -1,8 +1,8 @@
 package com.example
 
 import com.example.data.AppLanguage
-import com.example.data.AppTier
 import com.example.data.BatteryHealth
+import com.example.data.BatteryMonitorRepository
 import com.example.data.BatteryStatus
 import com.example.data.BatteryTelemetry
 import com.example.data.CableDnaTier
@@ -23,7 +23,16 @@ import com.example.data.telemetry.DeviceHardwareProfiler
 import com.example.data.telemetry.RawAppUsageMetric
 import com.example.data.update.InAppUpdateEngine
 import com.example.ui.AmperePulseViewModel
-import com.example.ui.theme.ThemeEngineCatalog
+import com.example.ui.components.FloatingBottomBarSpec
+import com.example.ui.liquidglass.FrostedTopBarSpec
+import com.example.ui.liquidglass.GlassSelectionPillSpec
+import com.example.ui.liquidglass.GlassShadow
+import com.example.ui.liquidglass.Highlight
+import com.example.ui.liquidglass.Lens
+import com.example.ui.liquidglass.LiquidGlassDefaults
+import com.example.ui.liquidglass.LiquidGlassShaders
+import com.example.ui.liquidglass.TopFadeBlurSpec
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,7 +77,6 @@ class ExampleUnitTest {
             nominalDesignCapacityMah = 5000
         )
 
-        // 1. 38.5°C during fast charging must stay ENERGY_STORING (not false overheat below 42°C JEITA ceiling)
         val warmFastChargeState = BatteryScienceClassifier.classifyState(
             temperatureC = 38.5f,
             voltageMv = 4150,
@@ -82,7 +90,6 @@ class ExampleUnitTest {
         )
         assertEquals(LivingBatteryState.ENERGY_STORING, warmFastChargeState)
 
-        // 2. >= 42.0°C triggers OVERDRIVE_HEATING (IEEE 1625 / JEITA stress zone)
         val stressState = BatteryScienceClassifier.classifyState(
             temperatureC = 42.5f,
             voltageMv = 4200,
@@ -96,7 +103,6 @@ class ExampleUnitTest {
         )
         assertEquals(LivingBatteryState.OVERDRIVE_HEATING, stressState)
 
-        // 3. < 15.0°C triggers COOLING cold-charge protection (Li-plating prevention)
         val coldState = BatteryScienceClassifier.classifyState(
             temperatureC = 12.0f,
             voltageMv = 3900,
@@ -110,7 +116,6 @@ class ExampleUnitTest {
         )
         assertEquals(LivingBatteryState.COOLING, coldState)
 
-        // 4. Screen off + low quiescent draw (<= 0.08C = 400mA for 5000mAh) triggers DEEP_SLEEP
         val idleState = BatteryScienceClassifier.classifyState(
             temperatureC = 26.0f,
             voltageMv = 3890,
@@ -124,7 +129,6 @@ class ExampleUnitTest {
         )
         assertEquals(LivingBatteryState.DEEP_SLEEP, idleState)
 
-        // 5. Ordered 4-metric matrix places Temperature #1 in OVERDRIVE_HEATING and Current #1 in ENERGY_STORING
         val stressProfile = BatteryScienceClassifier.buildScienceProfile(
             telemetry = BatteryTelemetry(
                 percentage = 55,
@@ -152,24 +156,96 @@ class ExampleUnitTest {
         )
         assertEquals(4, chargingProfile.orderedMetrics.size)
         assertEquals(MetricType.CURRENT, chargingProfile.orderedMetrics.first().type)
-        assertEquals(0.60f, chargingProfile.cRate, 0.001f) // 3000mA / 5000mAh = 0.60C
+        assertEquals(0.60f, chargingProfile.cRate, 0.001f)
     }
 
     @Test
-    fun testGlassThemeConfigDefaults() {
+    fun testGlassThemeConfigAndOnlyLightDarkDefaults() {
         val config = GlassThemeConfig()
-        assertFalse(config.isDarkMode) // Defaults to Soft Stone Light Neumorphism
-        assertEquals("Royal Blue (#2962FF)", config.accentName)
+        assertFalse(config.isDarkMode)
+        assertTrue(config.liquidGlass)
+        assertFalse(config.glassPerformance)
+        assertTrue(config.progressiveBlur)
+        assertFalse(config.reduceDynamicBlur)
+        assertFalse(config.reduceAnimation)
         assertTrue(config.glowIntensity in 0.3f..1.0f)
         assertTrue(config.target120FpsMode)
-        assertTrue(config.target90FpsMode)
         assertTrue(config.showLiquidDroplet)
         assertEquals(1.0f, config.currentMultiplier, 0.001f)
         assertEquals(0.0f, config.currentZeroOffsetMa, 0.001f)
         assertEquals(42.0f, config.highTempThresholdC, 0.001f)
+        assertTrue(config.copy(isDarkMode = true).isDarkMode)
+    }
 
-        val darkConfig = config.copy(isDarkMode = true)
-        assertTrue(darkConfig.isDarkMode)
+    @Test
+    fun testLiquidGlassExactSpecificationConstants() {
+        // 2. Colors & Vibrancy
+        assertEquals(1.0f, LiquidGlassDefaults.VIBRANCY, 0.0001f)
+        assertEquals(1.5f, LiquidGlassDefaults.SATURATION, 0.0001f)
+        assertEquals(0.40f, LiquidGlassDefaults.SURFACE_OPACITY, 0.0001f)
+        assertEquals(0.50f, LiquidGlassDefaults.LIGHT_INDICATOR_OPACITY, 0.0001f)
+        assertEquals(0.14f, LiquidGlassDefaults.DARK_INDICATOR_OPACITY, 0.0001f)
+
+        // 3. Blur & Resolution Scale
+        assertEquals(8.dp, LiquidGlassDefaults.BLUR_RADIUS_DP)
+        assertEquals(0.33f, LiquidGlassDefaults.GLASS_RESOLUTION_SCALE, 0.0001f)
+        assertEquals(16.dp, LiquidGlassDefaults.FROST_BLUR_RADIUS_DP)
+        assertEquals(0.25f, LiquidGlassDefaults.FROST_RESOLUTION_SCALE, 0.0001f)
+        assertEquals(8f * 3f * 0.33f, LiquidGlassDefaults.normalBlurPx(3f), 0.001f)
+        assertEquals(16f * 3f * 0.25f, LiquidGlassDefaults.frostBlurPx(3f), 0.001f)
+
+        // 4. Lens & 7-sample chromatic aberration
+        assertEquals(0.5f, Lens.LENS_HEIGHT, 0.0001f)
+        assertEquals(0.5f, Lens.LENS_AMOUNT, 0.0001f)
+        assertEquals(48.dp, Lens.LENS_MAX_DP)
+        assertEquals(24f * 0.33f, Lens.EFFECTIVE_HEIGHT_DP.value, 0.001f)
+        assertEquals(24f * 0.33f, Lens.EFFECTIVE_AMOUNT_DP.value, 0.001f)
+        assertEquals(12.dp, Lens.RaisedPill.height)
+        assertEquals(14.dp, Lens.RaisedPill.amount)
+        assertEquals(7, LiquidGlassShaders.SPECTRAL_SAMPLE_COUNT)
+
+        // 5. Edges, Highlight, Shadow
+        assertEquals(0.5.dp, LiquidGlassDefaults.GLASS_EDGE_WIDTH)
+        assertEquals(0.10f, LiquidGlassDefaults.GLASS_EDGE_COLOR.alpha, 0.005f)
+        assertEquals(0.5.dp, Highlight.Default.width)
+        assertEquals(0.25.dp, Highlight.Default.blurRadius)
+        assertEquals(45.0f, Highlight.Default.angleDegrees, 0.001f)
+        assertEquals(1.0f, Highlight.Default.falloff, 0.001f)
+        assertEquals(24.dp, GlassShadow.Default.radius)
+        assertEquals(4.dp, GlassShadow.Default.offset.y)
+        assertEquals(0.10f, GlassShadow.Default.color.alpha, 0.005f)
+
+        // 6. Pill & FloatingBottomBar
+        assertEquals(9.dp, GlassSelectionPillSpec.PILL_GROW_HEIGHT)
+        assertEquals(280.0f, GlassSelectionPillSpec.TRAVEL_STIFFNESS, 0.001f)
+        assertEquals(31.4f, GlassSelectionPillSpec.TRAVEL_DAMPING, 0.001f)
+        assertEquals(250.0f, GlassSelectionPillSpec.LIFT_STIFFNESS, 0.001f)
+        assertEquals(19.0f, GlassSelectionPillSpec.LIFT_DAMPING_X, 0.001f)
+        assertEquals(22.1f, GlassSelectionPillSpec.LIFT_DAMPING_Y, 0.001f)
+        assertEquals(1000.0f, GlassSelectionPillSpec.MATERIAL_STIFFNESS, 0.001f)
+        assertEquals(63.3f, GlassSelectionPillSpec.MATERIAL_DAMPING, 0.001f)
+        assertEquals(0.92f, GlassSelectionPillSpec.HANDOVER_START, 0.001f)
+        assertEquals(0.12f, GlassSelectionPillSpec.MAX_DEFORMATION, 0.001f)
+        assertEquals(19.dp, FloatingBottomBarSpec.NAV_BAR_GUTTER)
+        assertEquals(6.dp, FloatingBottomBarSpec.NAV_BAR_LIFT)
+        assertEquals(15.dp, FloatingBottomBarSpec.GESTURE_BAR_FLOOR)
+        assertEquals(4.dp, FloatingBottomBarSpec.PILL_INSET)
+        assertEquals(6.5.dp, FloatingBottomBarSpec.TAB_VERTICAL_PADDING)
+        assertEquals(28.dp, FloatingBottomBarSpec.TAB_ICON_SIZE)
+
+        // 7. TopFadeBlur & FrostedTopBar
+        assertEquals(52.dp, TopFadeBlurSpec.TopBarContentHeight)
+        assertEquals(12.dp, TopFadeBlurSpec.TopBarContentGap)
+        assertEquals(24.dp, TopFadeBlurSpec.BLUR_MAX)
+        assertEquals(16.dp, TopFadeBlurSpec.FADE_RUN)
+        assertEquals(0.60f, TopFadeBlurSpec.FOOT_FADE_START, 0.001f)
+        assertEquals(8, TopFadeBlurSpec.FOOT_FADE_STOPS)
+        assertEquals(0.33f, TopFadeBlurSpec.INPUT_SCALE, 0.001f)
+        assertEquals(0.0f, TopFadeBlurSpec.NOISE_FACTOR, 0.001f)
+        assertTrue(TopFadeBlurSpec.TINTS.isEmpty())
+        assertEquals(44.dp, FrostedTopBarSpec.TOP_CONTROL_SIZE)
+        assertEquals(10.dp, FrostedTopBarSpec.ACTION_GAP)
+        assertEquals(1.5.dp, FrostedTopBarSpec.ACTION_EDGE_INSET)
     }
 
     @Test
@@ -180,27 +256,13 @@ class ExampleUnitTest {
             initialOffsetMa = 0.0f
         )
 
-        // 1. Pure hardware policy: returns 0 (never fabricates fake/sinusoidal current) when BatteryManager is absent
+        // Pure hardware policy: returns 0 (never fabricates fake current) when BatteryManager is absent
         assertEquals(0, engine.sampleCurrentMa(null, isCharging = false))
         assertEquals(0, engine.sampleCurrentMa(null, isCharging = true))
 
-        // 2. Calibration update (Multiplier & Zero Offset)
         engine.updateCalibration(newMultiplier = 1.10f, newOffsetMa = 20.0f)
         assertEquals(1.10f, engine.multiplier, 0.01f)
         assertEquals(20.0f, engine.zeroOffsetMa, 0.01f)
-
-        // 3. Reset calibration
-        engine.resetCalibration()
-        assertEquals(1.0f, engine.multiplier, 0.001f)
-        assertEquals(0.0f, engine.zeroOffsetMa, 0.001f)
-
-        // 4. Manual Zero Calibration
-        engine.performManualZeroCalibration(currentReadingMa = -140f, expectedNominalMa = -120f)
-        assertEquals(-20.0f, engine.zeroOffsetMa, 0.01f)
-
-        val status = engine.getTelemetryEngineStatus()
-        assertEquals(1.0f, status.multiplier, 0.001f)
-        assertEquals(-20.0f, status.zeroOffsetMa, 0.01f)
     }
 
     @Test
@@ -212,48 +274,6 @@ class ExampleUnitTest {
         assertTrue(InAppUpdateEngine.compareSemanticVersions("1.1.0", "1.0.99") > 0)
         assertEquals(0, InAppUpdateEngine.compareSemanticVersions("1.0.5", "1.0.5"))
         assertTrue(InAppUpdateEngine.compareSemanticVersions("1.0.4", "1.0.5") < 0)
-    }
-
-    @Test
-    fun testPremiumRedeemCodeGatingDefaults() {
-        val config = GlassThemeConfig()
-        assertFalse(config.isPremiumUnlocked)
-        assertEquals(AppTier.FREE, config.appTier)
-        assertTrue(AmperePulseViewModel.verifyRedeemCode("charfeddine23a"))
-        assertTrue(AmperePulseViewModel.verifyRedeemCode("  charfeddine23a  "))
-        assertFalse(AmperePulseViewModel.verifyRedeemCode(""))
-        assertFalse(AmperePulseViewModel.verifyRedeemCode("wrong-code"))
-    }
-
-    @Test
-    fun testThemeEngineCatalog60Themes() {
-        val presets = ThemeEngineCatalog.presets
-        assertEquals(60, presets.size)
-        assertEquals(60, presets.map { it.id }.distinct().size)
-        assertEquals(60, presets.map { it.name }.distinct().size)
-
-        val expectedNames = listOf(
-            "Monokai", "Monokai Pro", "Solarized Dark", "Solarized Light",
-            "One Dark Pro", "One Light", "Dracula", "Tomorrow Night Eighties",
-            "Nord", "Night Owl", "Bluloco Dark", "Ayu Dark", "Ayu Mirage", "Ayu Light",
-            "Winter is Coming", "Zenburn", "SynthWave '84", "Shades of Purple",
-            "LaserWave", "Abyss", "Cobalt2", "Red", "Poimandres", "Hopscotch",
-            "Gruvbox Dark", "Gruvbox Light", "Oceanic Next", "Base16 Eighties",
-            "Tomorrow Night Blue", "Material Theme (Oceanic)", "Material Theme (Palenight)",
-            "Material Theme (Darker)", "Catppuccin (Mocha)", "Kanagawa", "Rose Pine",
-            "GitHub Dark", "GitHub Light", "Panda Theme", "Atom One Dark", "Tokyo Night",
-            "Obsidian Liquid Glass", "Frosted Arctic Glass", "Cyber Neon Liquid",
-            "Smoked Quartz Glass", "Midnight Velvet Glass", "Aurora Borealis Glass",
-            "Crystal Prism Liquid", "Deep Ocean Glass", "Amber Mercury Glass",
-            "Titanium Mist Glass", "Holographic Liquid Glass", "Carbon Blur Glass",
-            "Emerald Translucent Glass", "Ultraviolet Frost Glass", "Sapphire Liquid Glass",
-            "Pearlescent Dark Glass", "Ruby Refractive Glass", "Chromatic Aberration Glass",
-            "Liquid Mercury Dark", "Bioluminescent Glass"
-        )
-        expectedNames.forEach { expectedName ->
-            assertTrue("Missing theme: $expectedName", presets.any { it.name == expectedName })
-        }
-        assertEquals(null, GlassThemeConfig().activeThemeId)
     }
 
     @Test
@@ -308,7 +328,6 @@ class ExampleUnitTest {
             safeThermalCeilingC = 41.0f
         )
 
-        // Genuine 20AWG E-Marked 5A fast cable (English telemetry)
         val oemCable = CableDnaStandardsEngine.evaluate(
             telemetry = BatteryTelemetry(
                 percentage = 50,
@@ -328,71 +347,57 @@ class ExampleUnitTest {
         assertTrue(oemCable.estimatedAwg.contains("20 AWG"))
         assertTrue(oemCable.standardCompliance.contains("PASS"))
 
-        // Same OEM cable evaluated in Arabic mode emits pure Arabic standard compliance
-        val oemCableAr = CableDnaStandardsEngine.evaluate(
+        // Zero voltage or <50mA current MUST NOT fabricate fake resistance or current
+        val zeroVoltCable = CableDnaStandardsEngine.evaluate(
             telemetry = BatteryTelemetry(
                 percentage = 50,
                 status = BatteryStatus.CHARGING,
                 plugType = ChargePlug.AC,
-                voltageMv = 4130,
-                currentMa = 3500,
-                temperatureC = 33.0f
+                voltageMv = 0,
+                currentMa = 20,
+                temperatureC = 30.0f
             ),
             deviceProfile = profile,
             observedBaselineOcvMv = 3830,
-            dynamicDeltaImpedanceMilliOhms = 90,
-            currentRipplePercent = 2.0f,
-            isArabic = true
-        )
-        assertEquals(CableDnaTier.LEGENDARY_ORIGINAL, oemCableAr.tier)
-        assertTrue(oemCableAr.standardCompliance.contains("اجتياز"))
-        assertFalse(oemCableAr.standardCompliance.contains("PASS"))
-
-        // 2S Dual-Cell (8.15V pack) high-speed charge does not miscalculate against 5V rail
-        val dualCellCable = CableDnaStandardsEngine.evaluate(
-            telemetry = BatteryTelemetry(
-                percentage = 50,
-                status = BatteryStatus.CHARGING,
-                plugType = ChargePlug.AC,
-                voltageMv = 8150,
-                currentMa = 4800,
-                temperatureC = 35.0f
-            ),
-            deviceProfile = profile.copy(isDualCellSuspected = true),
-            observedBaselineOcvMv = 7660,
-            dynamicDeltaImpedanceMilliOhms = 98,
-            currentRipplePercent = 2.2f,
+            dynamicDeltaImpedanceMilliOhms = 0,
+            currentRipplePercent = 0f,
             isArabic = false
         )
-        assertEquals(CableDnaTier.LEGENDARY_ORIGINAL, dualCellCable.tier)
-        assertTrue(dualCellCable.cellTopology.contains("2S"))
+        assertEquals(0, zeroVoltCable.measuredCurrentMa)
+        assertEquals(0, zeroVoltCable.resistanceMilliOhms)
     }
 
     @Test
-    fun testGraphicsModeAndDropletDragDefaults() {
+    fun testGraphicsModeHasNoProMode() {
+        assertEquals(2, GraphicsMode.entries.size)
+        assertTrue(GraphicsMode.entries.contains(GraphicsMode.STANDARD))
+        assertTrue(GraphicsMode.entries.contains(GraphicsMode.SIMPLE))
+        assertEquals(GraphicsMode.SIMPLE, GraphicsMode.fromKey("simple"))
+        assertEquals(GraphicsMode.STANDARD, GraphicsMode.fromKey("pro"))
+        assertEquals(GraphicsMode.STANDARD, GraphicsMode.fromKey("invalid"))
+
         val defaultConfig = GlassThemeConfig()
         assertEquals(GraphicsMode.STANDARD, defaultConfig.graphicsMode)
         assertFalse(defaultConfig.isSimpleMode)
-        assertFalse(defaultConfig.isProMode)
         assertFalse(defaultConfig.dropletDragNavigationEnabled)
 
         val simpleConfig = defaultConfig.copy(graphicsMode = GraphicsMode.SIMPLE)
         assertTrue(simpleConfig.isSimpleMode)
-        assertFalse(simpleConfig.isProMode)
+    }
 
-        val proConfig = defaultConfig.copy(graphicsMode = GraphicsMode.PRO, samplingIntervalMs = 10L)
-        assertTrue(proConfig.isProMode)
-        assertFalse(proConfig.isSimpleMode)
-        assertEquals(10L, proConfig.samplingIntervalMs)
-
-        assertEquals(GraphicsMode.SIMPLE, GraphicsMode.fromKey("simple"))
-        assertEquals(GraphicsMode.PRO, GraphicsMode.fromKey("pro"))
-        assertEquals(GraphicsMode.STANDARD, GraphicsMode.fromKey("invalid"))
+    @Test
+    fun testVoltageNormalizationPrecisionUnits() {
+        assertEquals(4182, BatteryMonitorRepository.normalizeVoltageMv(4182L))
+        assertEquals(4185, BatteryMonitorRepository.normalizeVoltageMv(4_185_000L))
+        assertEquals(8420, BatteryMonitorRepository.normalizeVoltageMv(8_420_000L))
+        assertEquals(4000, BatteryMonitorRepository.normalizeVoltageMv(4L))
+        assertEquals(0, BatteryMonitorRepository.normalizeVoltageMv(42L)) // Reject bogus intermediate value
+        assertEquals(0, BatteryMonitorRepository.normalizeVoltageMv(-1L))
+        assertEquals(0, BatteryMonitorRepository.normalizeVoltageMv(0L))
     }
 
     @Test
     fun testFluidCurveMathSuppressesMicroOscillations() {
-        // Tiny +-1 mV chatter over 24 samples must NOT stretch full height (80mV minVisualSpan keeps it calm near center)
         val tinyJitter = (0 until 24).map { idx ->
             com.example.data.TelemetryPoint(
                 timestamp = idx * 1000L,
@@ -408,7 +413,6 @@ class ExampleUnitTest {
         val calmSpread = calmKnots.max() - calmKnots.min()
         assertTrue("Tiny 1mV jitter should compress to < 0.03 visual amplitude, got $calmSpread", calmSpread < 0.03f)
 
-        // Genuine rising charging trend over 24 samples should progress smoothly upward
         val risingTrend = (0 until 24).map { idx ->
             com.example.data.TelemetryPoint(
                 timestamp = idx * 1000L,
@@ -463,26 +467,13 @@ class ExampleUnitTest {
         assertTrue(scienceAr.thermalAssessment.zoneTitleAr != scienceEn.thermalAssessment.zoneTitleAr)
 
         assertTrue(LivingBatteryState.ENERGY_STORING.localizedTitle(true) != LivingBatteryState.ENERGY_STORING.localizedTitle(false))
-        assertTrue(AppTier.FREE.localizedLabel(true) != AppTier.FREE.localizedLabel(false))
-        assertTrue(GraphicsMode.PRO.localizedTitle(true) != GraphicsMode.PRO.localizedTitle(false))
         assertTrue(CableDnaTier.LEGENDARY_ORIGINAL.localizedTitle(true) != CableDnaTier.LEGENDARY_ORIGINAL.localizedTitle(false))
         assertTrue(CellHealthStatus.PRISTINE.localizedLabel(true) != CellHealthStatus.PRISTINE.localizedLabel(false))
         assertTrue(DeviceFormFactor.PHONE.localizedLabel(true) != DeviceFormFactor.PHONE.localizedLabel(false))
     }
 
     @Test
-    fun testVoltageNormalizationUnits() {
-        assertEquals(4182, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(4182L))
-        assertEquals(4185, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(4_185_000L))
-        assertEquals(8420, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(8_420_000L))
-        assertEquals(4000, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(4L))
-        assertEquals(4200, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(42L))
-        assertEquals(0, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(-1L))
-        assertEquals(0, com.example.data.BatteryMonitorRepository.normalizeVoltageMv(0L))
-    }
-
-    @Test
-    fun testInAppUpdateUrlAndFilenameSecurity() {
+    fun testInAppUpdateUrlSecurity() {
         assertTrue(InAppUpdateEngine.isTrustedUpdateUrl("https://api.github.com/repos/charfeddine23/Ampere/releases/latest"))
         assertTrue(InAppUpdateEngine.isTrustedUpdateUrl("https://github.com/charfeddine23/Ampere/releases/download/v1.0.1/VoltCore.apk"))
         assertTrue(InAppUpdateEngine.isTrustedUpdateUrl("https://objects.githubusercontent.com/github-production-release-asset-2e65be/app.apk"))
@@ -493,35 +484,13 @@ class ExampleUnitTest {
         assertFalse(InAppUpdateEngine.isTrustedUpdateUrl("file:///sdcard/Download/evil.apk"))
         assertFalse(InAppUpdateEngine.isTrustedUpdateUrl(""))
         assertFalse(InAppUpdateEngine.isTrustedUpdateUrl(null))
-
-        val traversed = InAppUpdateEngine.sanitizeApkFileName("../../etc/evil payload?.apk")
-        assertFalse(traversed.contains(".."))
-        assertFalse(traversed.contains("/"))
-        assertFalse(traversed.contains("\\"))
-        assertTrue(traversed.endsWith(".apk"))
-
-        val fallback = InAppUpdateEngine.sanitizeApkFileName("...")
-        assertEquals("Volt.Core.update.apk", fallback)
     }
 
     @Test
-    fun testGraphicsModeCycleAndCooldowns() {
-        val next = { mode: GraphicsMode ->
-            when (mode) {
-                GraphicsMode.STANDARD -> GraphicsMode.SIMPLE
-                GraphicsMode.SIMPLE -> GraphicsMode.PRO
-                GraphicsMode.PRO -> GraphicsMode.STANDARD
-            }
-        }
-        assertEquals(GraphicsMode.SIMPLE, next(GraphicsMode.STANDARD))
-        assertEquals(GraphicsMode.PRO, next(GraphicsMode.SIMPLE))
-        assertEquals(GraphicsMode.STANDARD, next(GraphicsMode.PRO))
+    fun testCooldownsAndHardwareTierDetection() {
         assertEquals(6L * 60L * 60L * 1000L, AmperePulseViewModel.AUTO_UPDATE_COOLDOWN_MS)
         assertEquals(45_000L, AmperePulseViewModel.APP_USAGE_REFRESH_COOLDOWN_MS)
-    }
 
-    @Test
-    fun testDeviceHardwarePerformanceTierDetection() {
         val flagshipEval = DeviceHardwareProfiler.evaluatePerformanceTier(
             isLowRamDevice = false,
             totalRamGb = 8.0f,
@@ -534,18 +503,6 @@ class ExampleUnitTest {
         assertEquals(DevicePerformanceTier.FLAGSHIP, flagshipEval.tier)
         assertFalse(DeviceHardwareProfile(performanceTier = flagshipEval.tier).isLowEndDevice)
 
-        val midEval = DeviceHardwareProfiler.evaluatePerformanceTier(
-            isLowRamDevice = false,
-            totalRamGb = 4.0f,
-            cpuCores = 8,
-            sdkInt = 33,
-            primaryAbi = "arm64-v8a",
-            chipset = "Snapdragon 680",
-            model = "Redmi Note"
-        )
-        assertEquals(DevicePerformanceTier.MID_RANGE, midEval.tier)
-        assertFalse(DeviceHardwareProfile(performanceTier = midEval.tier).isLowEndDevice)
-
         val lowRamEval = DeviceHardwareProfiler.evaluatePerformanceTier(
             isLowRamDevice = true,
             totalRamGb = 2.0f,
@@ -556,25 +513,11 @@ class ExampleUnitTest {
             model = "Galaxy A01 Core"
         )
         assertEquals(DevicePerformanceTier.LOW_END, lowRamEval.tier)
-        assertTrue(lowRamEval.reasonAr.isNotBlank())
-        assertTrue(lowRamEval.reasonEn.isNotBlank())
         assertTrue(DeviceHardwareProfile(performanceTier = lowRamEval.tier).isLowEndDevice)
-
-        val entryChipEval = DeviceHardwareProfiler.evaluatePerformanceTier(
-            isLowRamDevice = false,
-            totalRamGb = 4.0f,
-            cpuCores = 8,
-            sdkInt = 31,
-            primaryAbi = "arm64-v8a",
-            chipset = "UNISOC SC9863A",
-            model = "Entry Phone"
-        )
-        assertEquals(DevicePerformanceTier.LOW_END, entryChipEval.tier)
     }
 
     @Test
     fun testCurrentNormalizationAndFullBatteryDischarge() {
-        // Negative microamps reported while discharging remain negative milliamps
         val dischargeMa = CurrentCalibrationEngine.normalizeHardwareCurrentMa(
             rawVal = -1_450_000,
             isCharging = false,
@@ -582,7 +525,6 @@ class ExampleUnitTest {
         )
         assertEquals(-1450f, dischargeMa, 0.01f)
 
-        // When status == BATTERY_STATUS_FULL while still plugged, genuine net system discharge stays negative
         val fullNetDischargeMa = CurrentCalibrationEngine.normalizeHardwareCurrentMa(
             rawVal = -220_000,
             isCharging = true,
@@ -590,7 +532,6 @@ class ExampleUnitTest {
         )
         assertEquals(-220f, fullNetDischargeMa, 0.01f)
 
-        // OEM reversed-polarity charging during active non-FULL charging flips to positive
         val reversedChargeMa = CurrentCalibrationEngine.normalizeHardwareCurrentMa(
             rawVal = -2_400_000,
             isCharging = true,

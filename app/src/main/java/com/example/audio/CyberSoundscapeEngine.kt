@@ -56,13 +56,6 @@ object CyberSoundscapeEngine {
         }
     }
 
-    fun playDiagnosticSweep() {
-        if (!canPlay()) return
-        scope.launch {
-            playFrequencySweep(startFreq = 400f, endFreq = 2400f, durationMs = 200)
-        }
-    }
-
     private suspend fun playTone(freq: Float, durationMs: Int) {
         try {
             val numSamples = (SAMPLE_RATE * (durationMs / 1000f)).toInt().coerceAtLeast(1)

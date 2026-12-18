@@ -148,40 +148,12 @@ data class BatteryTelemetry(
     val chargeCounterUah: Long = 0L,
     val cycleCount: Int = 0,
     val estimatedMinutesRemaining: Int = 0,
-    val isFastCharging: Boolean = false,
-    val dischargeRatePerHour: Float = 0.0f,
-    val livingState: LivingBatteryState = LivingBatteryState.DEEP_SLEEP,
-    val lastUpdated: Long = System.currentTimeMillis()
+    val livingState: LivingBatteryState = LivingBatteryState.DEEP_SLEEP
 )
-
-enum class AppTier(
-    val label: String,
-    val labelAr: String,
-    val color: Color,
-    val description: String,
-    val descriptionAr: String
-) {
-    FREE("FREE", "مجاني", Color(0xFF64748B), "Standard Telemetry & Real-Time Metrics", "قياسات أساسية دقيقة ومراقبة حية"),
-    VIP("VIP", "VIP", Color(0xFFFF9100), "VIP High-Flow Telemetry & Hologram Unlocked", "تدفق قياسات عالي الدقة وفتح التأثيرات الزجاجية"),
-    PREMIUM("PREMIUM", "بريميوم", Color(0xFFFFD700), "Ultra-Precision Telemetry & Full Customization Active", "قياسات فائقة الدقة وتخصيص شامل مفعل بالكامل");
-
-    fun localizedLabel(isArabic: Boolean): String = if (isArabic) labelAr else label
-    fun localizedDescription(isArabic: Boolean): String = if (isArabic) descriptionAr else description
-
-    fun displayColor(isDarkMode: Boolean): Color {
-        if (isDarkMode) return color
-        return when (this) {
-            FREE -> Color(0xFF4C5E75)
-            VIP -> Color(0xFFD46A00)
-            PREMIUM -> Color(0xFFB77900)
-        }
-    }
-}
 
 enum class GraphicsMode(val key: String, val titleAr: String, val titleEn: String) {
     STANDARD("standard", "الوضع القياسي", "Standard Mode"),
-    SIMPLE("simple", "الوضع البسيط", "Simple Mode"),
-    PRO("pro", "وضع المحترفين", "Pro Mode");
+    SIMPLE("simple", "الوضع البسيط", "Simple Mode");
 
     fun localizedTitle(isArabic: Boolean): String = if (isArabic) titleAr else titleEn
 
@@ -193,15 +165,8 @@ enum class GraphicsMode(val key: String, val titleAr: String, val titleEn: Strin
 }
 
 data class GlassThemeConfig(
-    val isDarkMode: Boolean = false, // Defaults to Soft Stone Light Neumorphism
+    val isDarkMode: Boolean = false, // Light Mode (#FAFAFA) or Dark Mode (#121212)
     val glowIntensity: Float = 0.75f,
-    val accentColorIndex: Int = 0, // 0 = Royal Blue (#2962FF), 1 = Vibrant Green (#00C853), 2 = Coral Red (#FF3D00), 3 = Violet (#7C4DFF)
-    val activeSkinId: String = "obsidian_cyber",
-    val customAccentHex: Long? = null,
-    val appTier: AppTier = AppTier.FREE,
-    val isPremiumUnlocked: Boolean = false,
-    val glassBlurAmount: Float = 0.85f,
-    val ambientLiquidWaves: Boolean = true,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val samplingIntervalMs: Long = 1000L,
     val soundEffectsEnabled: Boolean = true,
@@ -216,56 +181,21 @@ data class GlassThemeConfig(
     val autoUpdateEnabled: Boolean = true,
     val currentMultiplier: Float = 1.0f,
     val currentZeroOffsetMa: Float = 0.0f,
-    val activeThemeId: String? = null,
     val graphicsMode: GraphicsMode = GraphicsMode.STANDARD,
     val dropletDragNavigationEnabled: Boolean = false,
-    val appLanguage: AppLanguage = AppLanguage.ARABIC
+    val appLanguage: AppLanguage = AppLanguage.ARABIC,
+    // Liquid Glass Settings (exact specification)
+    val liquidGlass: Boolean = true,
+    val glassPerformance: Boolean = false,
+    val progressiveBlur: Boolean = true,
+    val reduceDynamicBlur: Boolean = false,
+    val reduceAnimation: Boolean = false
 ) {
-    val isUsingThemeEngine: Boolean
-        get() = !activeThemeId.isNullOrBlank()
-
     val isSimpleMode: Boolean
         get() = graphicsMode == GraphicsMode.SIMPLE
 
-    val isProMode: Boolean
-        get() = graphicsMode == GraphicsMode.PRO
-
-    // Backward compatibility alias
-    val target90FpsMode: Boolean
-        get() = target120FpsMode
     val accentColor: Color
-        get() = if (customAccentHex != null) {
-            Color(customAccentHex)
-        } else {
-            when (accentColorIndex) {
-                0 -> TactileRoyalBlue // #2962FF
-                1 -> TactileGreen     // #00C853
-                2 -> TactileCoralRed  // #FF3D00
-                3 -> TactileViolet    // #7C4DFF
-                else -> TactileRoyalBlue
-            }
-        }
-
-    val accentName: String
-        get() = localizedAccentName(isArabic = false)
-
-    fun localizedAccentName(isArabic: Boolean): String = if (isArabic) {
-        when (accentColorIndex) {
-            0 -> "الأزرق الملكي (#2962FF)"
-            1 -> "الأخضر الحيوي (#00C853)"
-            2 -> "الأحمر المرجاني (#FF3D00)"
-            3 -> "البنفسجي الفلكي (#7C4DFF)"
-            else -> "لون مظهر مخصص"
-        }
-    } else {
-        when (accentColorIndex) {
-            0 -> "Royal Blue (#2962FF)"
-            1 -> "Tactile Green (#00C853)"
-            2 -> "Coral Red (#FF3D00)"
-            3 -> "Cosmic Violet (#7C4DFF)"
-            else -> "Custom Cyber Skin"
-        }
-    }
+        get() = TactileRoyalBlue
 }
 
 data class SessionLog(
@@ -279,11 +209,8 @@ data class SessionLog(
 
 data class UserAccount(
     val ownerName: String = "Charfeddine",
-    val email: String = "charfeddineka02@gmail.com",
     val avatarInitials: String = "CK",
-    val accountTier: String = "Pulse Pioneer",
-    val isLocalHardwareActive: Boolean = true,
-    val isCloudSyncActive: Boolean = false
+    val accountTier: String = "Pulse Pioneer"
 ) {
     fun localizedAccountTier(isArabic: Boolean): String =
         if (isArabic && accountTier == "Pulse Pioneer") "رائد النبض" else accountTier
@@ -360,7 +287,6 @@ data class CableDiagnosticResult(
     val lineEfficiencyPercent: Float = 100.0f,
     val standardCompliance: String = "IEC 62680 • USB-IF Ready",
     val chargingPhase: String = "Standby",
-    val recommendedCableSpec: String = "USB-IF 3A/5A Type-C",
     val cellTopology: String = "1S Single-Cell",
     val tailoredDeviceNote: String = "",
     val scanTimestamp: Long = System.currentTimeMillis()
@@ -462,140 +388,10 @@ data class BatterySohPrediction(
     val totalCyclesCompleted: Int = 0,
     val estimatedRemainingCycles: Int = 1000,
     val estimatedLifespanDays: Int = 1000,
-    val degradationRatePer100Cycles: Float = 2.0f,
     val coulombicEfficiencyPercent: Float = 99.5f,
     val internalResistanceEstimateMilliOhms: Int = 45,
     val cellStatus: CellHealthStatus = CellHealthStatus.PRISTINE,
     val projectedReplacementDate: String = "--",
     val chemistryType: String = "Li-Ion / Li-Poly (NMC)"
 )
-
-/**
- * Cyber Skin Definition for Liquid Glass Vault.
- */
-data class CyberSkin(
-    val id: String,
-    val name: String,
-    val nameAr: String,
-    val codename: String,
-    val themeDescription: String,
-    val themeDescriptionAr: String,
-    val primaryColor: Color,
-    val secondaryColor: Color,
-    val ambientAura: Color,
-    val glowIntensity: Float = 0.85f,
-    val isDarkRecommended: Boolean = true,
-    val tag: String = "VAULT EXCLUSIVE",
-    val tagAr: String = "حصري",
-    val holographicBorder: List<Color>
-) {
-    fun localizedName(isArabic: Boolean): String = if (isArabic) nameAr else name
-    fun localizedDescription(isArabic: Boolean): String = if (isArabic) themeDescriptionAr else themeDescription
-    fun localizedTag(isArabic: Boolean): String = if (isArabic) tagAr else tag
-}
-
-object CyberSkinVaultCatalog {
-    val allSkins: List<CyberSkin> = listOf(
-        CyberSkin(
-            id = "obsidian_cyber",
-            name = "Obsidian Liquid Void",
-            nameAr = "فراغ الأوبسيديان السائل",
-            codename = "SKIN // 01-VOID",
-            themeDescription = "Deep obsidian glass with quantum neon cyan photon aura and sub-zero highlights.",
-            themeDescriptionAr = "زجاج أوبسيديان عميق مع هالة سماوية باردة وإبرازات ضوئية متوازنة.",
-            primaryColor = Color(0xFF00E5FF),
-            secondaryColor = Color(0xFF00B0FF),
-            ambientAura = Color(0xFF0091EA),
-            glowIntensity = 0.90f,
-            isDarkRecommended = true,
-            tag = "QUANTUM",
-            tagAr = "كوانتم",
-            holographicBorder = listOf(Color(0xFF00E5FF), Color(0xFF7C4DFF), Color(0xFF00E5FF))
-        ),
-        CyberSkin(
-            id = "overdrive_plasma",
-            name = "Overdrive Plasma 4.0",
-            nameAr = "بلازما الطاقة القصوى 4.0",
-            codename = "SKIN // 02-OVERDRIVE",
-            themeDescription = "High-energy thermonuclear orange-crimson glow with molten amber core currents.",
-            themeDescriptionAr = "توهج كهرماني وقرمزي عالي الطاقة مع خطوط إضاءة دافئة.",
-            primaryColor = Color(0xFFFF3D00),
-            secondaryColor = Color(0xFFFF9100),
-            ambientAura = Color(0xFFFF1744),
-            glowIntensity = 1.0f,
-            isDarkRecommended = true,
-            tag = "OVERDRIVE",
-            tagAr = "اندفاع",
-            holographicBorder = listOf(Color(0xFFFF3D00), Color(0xFFFF9100), Color(0xFFFF1744))
-        ),
-        CyberSkin(
-            id = "cryo_glacier",
-            name = "Cryo Glacier Frost",
-            nameAr = "صقيع الأنهار الجليدية",
-            codename = "SKIN // 03-CRYO",
-            themeDescription = "Sub-zero crystalline ice glass with arctic chill luminescence and glacial refraction.",
-            themeDescriptionAr = "زجاج بلوري بارد مستوحى من الجليد القطبي بانعكاسات سماوية هادئة.",
-            primaryColor = Color(0xFF00B0FF),
-            secondaryColor = Color(0xFF80D8FF),
-            ambientAura = Color(0xFF40C4FF),
-            glowIntensity = 0.85f,
-            isDarkRecommended = false,
-            tag = "SUB-ZERO",
-            tagAr = "بارد",
-            holographicBorder = listOf(Color(0xFF80D8FF), Color(0xFF00B0FF), Color(0xFFFFFFFF))
-        ),
-        CyberSkin(
-            id = "bio_emerald",
-            name = "Bioluminescent Matrix",
-            nameAr = "المصفوفة الزمردية الحيوية",
-            codename = "SKIN // 04-BIO",
-            themeDescription = "Toxic radioactive neon emerald radiance with bio-electrochemical pulse waves.",
-            themeDescriptionAr = "إشعاع زمردي حيوي مستلهم من نبضات الطاقة الكهروكيميائية النقية.",
-            primaryColor = Color(0xFF00E676),
-            secondaryColor = Color(0xFF69F0AE),
-            ambientAura = Color(0xFF00C853),
-            glowIntensity = 0.90f,
-            isDarkRecommended = true,
-            tag = "BIO-RAD",
-            tagAr = "حيوي",
-            holographicBorder = listOf(Color(0xFF00E676), Color(0xFF76FF03), Color(0xFF00C853))
-        ),
-        CyberSkin(
-            id = "solar_auric",
-            name = "Solar Flare 24K Auric",
-            nameAr = "التوهج الشمسي الذهبي",
-            codename = "SKIN // 05-SOLAR",
-            themeDescription = "Ultra-bright coronal solar gold and molten amber rays for prestige power tracking.",
-            themeDescriptionAr = "ذهب شمسي متوهج مع لمسات كهرمانية فاخرة لمراقبة الطاقة بأناقة.",
-            primaryColor = Color(0xFFFFD700),
-            secondaryColor = Color(0xFFFFA000),
-            ambientAura = Color(0xFFFF8F00),
-            glowIntensity = 0.92f,
-            isDarkRecommended = true,
-            tag = "LEGENDARY",
-            tagAr = "ذهبي",
-            holographicBorder = listOf(Color(0xFFFFD700), Color(0xFFFFAB00), Color(0xFFFFE082))
-        ),
-        CyberSkin(
-            id = "vapor_sunset",
-            name = "Vaporwave Neon Sunset",
-            nameAr = "غسق النيون البنفسجي",
-            codename = "SKIN // 06-VAPOR",
-            themeDescription = "Retro-futuristic electric magenta and cosmic violet neon twilight waves.",
-            themeDescriptionAr = "أمواج غسق بنفسجية وأرجوانية حديثة بتباين مريح للعين.",
-            primaryColor = Color(0xFFE040FB),
-            secondaryColor = Color(0xFF7C4DFF),
-            ambientAura = Color(0xFF651FFF),
-            glowIntensity = 0.88f,
-            isDarkRecommended = true,
-            tag = "TWILIGHT",
-            tagAr = "غسقي",
-            holographicBorder = listOf(Color(0xFFE040FB), Color(0xFF7C4DFF), Color(0xFF00E5FF))
-        )
-    )
-
-    fun getSkinById(id: String): CyberSkin {
-        return allSkins.find { it.id == id } ?: allSkins.first()
-    }
-}
 

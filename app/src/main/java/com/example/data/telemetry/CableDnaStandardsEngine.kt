@@ -29,11 +29,10 @@ object CableDnaStandardsEngine {
         observedBaselineOcvMv: Int?,
         dynamicDeltaImpedanceMilliOhms: Int?,
         currentRipplePercent: Float,
-        tierOverride: CableDnaTier? = null,
         timestampMs: Long = System.currentTimeMillis(),
         isArabic: Boolean = true
     ): CableDiagnosticResult {
-        val currentV = telemetry.voltageMv.coerceAtLeast(3000)
+        val currentV = telemetry.voltageMv.coerceAtLeast(0)
         val rawCurrentI = abs(telemetry.currentMa)
         val isPlugged = telemetry.plugType != ChargePlug.NONE ||
             telemetry.status == BatteryStatus.CHARGING ||
@@ -47,27 +46,39 @@ object CableDnaStandardsEngine {
             if (isDualCell) "2S Dual-Cell" else "1S Single-Cell"
         }
 
-        if (!isPlugged && tierOverride == null) {
+        if (!isPlugged || currentV <= 0 || rawCurrentI < 50) {
+            val standbyWatts = if (currentV > 0 && rawCurrentI > 0) {
+                ((currentV.toDouble() / 1000.0) * (rawCurrentI.toDouble() / 1000.0)).toFloat()
+            } else {
+                0.0f
+            }
             return CableDiagnosticResult(
                 resistanceMilliOhms = 0,
                 voltageDropMv = 0,
                 measuredVoltageMv = currentV,
-                measuredCurrentMa = 0,
-                maxWattageW = 0.0f,
+                measuredCurrentMa = if (isPlugged && currentV > 0) rawCurrentI else 0,
+                maxWattageW = standbyWatts,
                 qualityScore = 100,
                 tier = CableDnaTier.LEGENDARY_ORIGINAL,
                 usbProtocol = if (isArabic) {
-                    "وضع الاستعداد • ${deviceProfile.chargingEcosystemEn}"
+                    if (isPlugged) "تيار منخفض جداً / بانتظار حمل الشحن" else "وضع الاستعداد • ${deviceProfile.chargingEcosystemEn}"
                 } else {
-                    "Standby • ${deviceProfile.chargingEcosystemEn}"
+                    if (isPlugged) "Ultra-low current • Awaiting load" else "Standby • ${deviceProfile.chargingEcosystemEn}"
                 },
                 pinIntegrityPercent = 100,
                 thermalDissipationMilliWatts = 0,
-                estimatedAwg = if (isArabic) "بانتظار التوصيل" else "Awaiting Connection",
+                estimatedAwg = if (isArabic) {
+                    if (isPlugged) "قراءة غير كافية للحساب" else "بانتظار التوصيل"
+                } else {
+                    if (isPlugged) "Insufficient Load" else "Awaiting Connection"
+                },
                 lineEfficiencyPercent = 100.0f,
                 standardCompliance = if (isArabic) "جاهز • معيار IEC 62680 و USB-IF" else "IEC 62680 • USB-IF Ready",
-                chargingPhase = if (isArabic) "وضع الاستعداد (غير موصول)" else "Standby (Unplugged)",
-                recommendedCableSpec = deviceProfile.localizedRecommendedCable(isArabic),
+                chargingPhase = if (isArabic) {
+                    if (isPlugged) "تيار خامل (<50mA)" else "وضع الاستعداد (غير موصول)"
+                } else {
+                    if (isPlugged) "Idle trickle (<50mA)" else "Standby (Unplugged)"
+                },
                 cellTopology = topologyLabel,
                 tailoredDeviceNote = if (isArabic) {
                     "تمت معايرة القياس لجهاز ${deviceProfile.brand} ${deviceProfile.model} (${deviceProfile.chargingEcosystemEn})."
@@ -87,8 +98,8 @@ object CableDnaStandardsEngine {
             else -> curveOcvMv
         }
 
-        val effectiveI = rawCurrentI.coerceAtLeast(if (telemetry.plugType == ChargePlug.USB) 450 else 550)
-        val watts = (currentV / 1000.0f) * (effectiveI / 1000.0f)
+        val effectiveI = rawCurrentI
+        val watts = ((currentV.toDouble() / 1000.0) * (effectiveI.toDouble() / 1000.0)).toFloat()
 
         // 2. Determine charging phase (CC Fast, CV Taper >= 80%, USB Host, Wireless)
         val isCvTaper = telemetry.percentage >= 82 && telemetry.plugType == ChargePlug.AC
@@ -110,35 +121,27 @@ object CableDnaStandardsEngine {
             }
         }
 
-        // 3. Compute loop resistance (mOhm) using polarization delta & dynamic dV/dI impedance
-        val polarizationDeltaMv = (currentV - effectiveOcvMv).coerceIn(25, if (isDualCell) 950 else 580)
-        val staticImpedanceMohm = ((polarizationDeltaMv.toFloat() / effectiveI.toFloat()) * 1000f)
+        // 3. Compute real loop resistance (mΩ) using Ohm's Law R = ΔV / I and dynamic dV/dI impedance
+        val rawDeltaMv = (currentV - effectiveOcvMv).coerceAtLeast(0)
+        val polarizationDeltaMv = rawDeltaMv.coerceIn(0, if (isDualCell) 1200 else 750)
+        val staticImpedanceMohm = ((polarizationDeltaMv.toDouble() / effectiveI.toDouble()) * 1000.0)
             .roundToInt()
-            .coerceIn(55, 620)
+            .coerceIn(0, 800)
 
-        val blendedResistanceRaw = if (dynamicDeltaImpedanceMilliOhms != null && dynamicDeltaImpedanceMilliOhms in 45..620) {
-            ((dynamicDeltaImpedanceMilliOhms * 0.55f) + (staticImpedanceMohm * 0.45f)).roundToInt()
+        val adjustedResistance = if (dynamicDeltaImpedanceMilliOhms != null && dynamicDeltaImpedanceMilliOhms in 20..800) {
+            if (staticImpedanceMohm > 0) {
+                ((dynamicDeltaImpedanceMilliOhms * 0.65) + (staticImpedanceMohm * 0.35)).roundToInt()
+            } else {
+                dynamicDeltaImpedanceMilliOhms
+            }
         } else {
             staticImpedanceMohm
-        }
+        }.coerceIn(0, 800)
 
-        // During CV Taper (>82% SoC) or USB-IF 500mA host limit, compensate for intentional PMIC current reduction
-        val adjustedResistance = when {
-            tierOverride == CableDnaTier.LEGENDARY_ORIGINAL -> 92
-            tierOverride == CableDnaTier.CERTIFIED_FAST -> 175
-            tierOverride == CableDnaTier.DEGRADED_STANDARD -> 320
-            tierOverride == CableDnaTier.DANGEROUS_COUNTERFEIT -> 510
-            telemetry.plugType == ChargePlug.WIRELESS -> blendedResistanceRaw.coerceIn(140, 320)
-            isCvTaper -> (blendedResistanceRaw * 0.72f).roundToInt().coerceIn(70, 340)
-            telemetry.plugType == ChargePlug.USB && currentRipplePercent < 8f ->
-                blendedResistanceRaw.coerceAtMost(290)
-            else -> blendedResistanceRaw
-        }.coerceIn(55, 640)
-
-        // 4. Calculate real USB-IF VBUS+GND loop drop under actual active current (I * R_cable)
-        val estimatedCableDropMv = ((effectiveI / 1000f) * adjustedResistance)
+        // 4. Calculate real USB-IF VBUS+GND loop drop under actual active current (V_drop = I * R_cable)
+        val estimatedCableDropMv = ((effectiveI.toDouble() / 1000.0) * adjustedResistance.toDouble())
             .roundToInt()
-            .coerceIn(25, 1400)
+            .coerceIn(0, 2000)
 
         // 5. Thermal loss in cable conductors: P_loss = I^2 * R (in mW)
         val currentAmps = effectiveI / 1000.0
@@ -149,7 +152,7 @@ object CableDnaStandardsEngine {
 
         // 6. Classify according to IEC 62680 / USB-IF Rev 2.3 + Device thermal ceiling
         val overThermalCeiling = telemetry.temperatureC >= deviceProfile.safeThermalCeilingC
-        val evaluatedTier = tierOverride ?: when {
+        val evaluatedTier = when {
             adjustedResistance > 390 || estimatedCableDropMv > 780 ||
                 (overThermalCeiling && adjustedResistance > 250) ->
                 CableDnaTier.DANGEROUS_COUNTERFEIT
@@ -234,15 +237,9 @@ object CableDnaStandardsEngine {
         val ripplePenalty = (currentRipplePercent * 0.45f).coerceAtMost(14f)
         val thermalPenalty = if (overThermalCeiling) 12f else 0f
 
-        val computedScore = when (tierOverride) {
-            CableDnaTier.LEGENDARY_ORIGINAL -> 98
-            CableDnaTier.CERTIFIED_FAST -> 89
-            CableDnaTier.DEGRADED_STANDARD -> 64
-            CableDnaTier.DANGEROUS_COUNTERFEIT -> 31
-            null -> (100f - resistancePenalty - dropPenalty - ripplePenalty - thermalPenalty)
-                .roundToInt()
-                .coerceIn(15, 99)
-        }
+        val computedScore = (100f - resistancePenalty - dropPenalty - ripplePenalty - thermalPenalty)
+            .roundToInt()
+            .coerceIn(15, 99)
 
         val pinIntegrity = (100f - (currentRipplePercent * 0.85f) - ((adjustedResistance - 150).coerceAtLeast(0) * 0.05f))
             .roundToInt()
@@ -279,7 +276,6 @@ object CableDnaStandardsEngine {
             lineEfficiencyPercent = ((lineEfficiency * 10f).roundToInt() / 10f),
             standardCompliance = standardCompliance,
             chargingPhase = chargingPhase,
-            recommendedCableSpec = deviceProfile.localizedRecommendedCable(isArabic),
             cellTopology = topologyLabel,
             tailoredDeviceNote = tailoredNote,
             scanTimestamp = timestampMs

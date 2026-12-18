@@ -83,16 +83,15 @@ fun LiquidBatteryRing(
     isDarkMode: Boolean = false,
     sizeDp: Dp = 216.dp,
     glowIntensity: Float = 0.75f,
-    ambientLiquidWaves: Boolean = true
+    reduceAnimation: Boolean = false
 ) {
     val theme = LocalAmpereTheme.current
     val isSimple = theme.isSimpleMode
-    val isPro = theme.isProMode
 
     val animatedPercent by animateFloatAsState(
         targetValue = percentage.toFloat(),
-        animationSpec = if (isSimple) {
-            tween(160)
+        animationSpec = if (isSimple || reduceAnimation) {
+            tween(if (reduceAnimation) 0 else 160)
         } else {
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
         },
@@ -108,7 +107,7 @@ fun LiquidBatteryRing(
 
     val wavePhase: Float
     val auraPulse: Float
-    if (isSimple || !ambientLiquidWaves) {
+    if (isSimple || reduceAnimation) {
         wavePhase = 0f
         auraPulse = 0.72f
     } else {
@@ -137,12 +136,10 @@ fun LiquidBatteryRing(
 
     val targetPrimaryColor = when {
         isSimple -> theme.accent
-        isPro -> lerp(livingState.neonPrimary, theme.accent, 0.55f)
         else -> livingState.neonPrimary
     }
     val targetSecondaryColor = when {
         isSimple -> theme.secondaryAccent
-        isPro -> theme.secondaryAccent
         else -> livingState.neonSecondary
     }
 
@@ -175,7 +172,7 @@ fun LiquidBatteryRing(
 
             // 1. Subtle Elevation Ring Shadow
             if (!isSimple) {
-                val shadowOffset = if (isPro) 3.dp.toPx() else 4.5.dp.toPx()
+                val shadowOffset = 4.5.dp.toPx()
                 val shadowColor = if (isDarkMode) Color(0x44000000) else Color(0x287589A2)
                 drawCircle(
                     color = shadowColor,
@@ -194,12 +191,10 @@ fun LiquidBatteryRing(
             } else {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = if (isPro) {
-                            listOf(theme.surface, theme.surfaceInset)
-                        } else if (isDarkMode) {
-                            listOf(Color(0xFF223045), Color(0xFF182232))
+                        colors = if (isDarkMode) {
+                            listOf(Color(0xFF1F242D), Color(0xFF14181F))
                         } else {
-                            listOf(Color(0xFFF0F4F9), Color(0xFFE5ECF4), Color(0xFFDCE4EE))
+                            listOf(Color(0xFFFAFAFA), Color(0xFFF0F3F8), Color(0xFFE5EAF2))
                         },
                         center = center,
                         radius = radius
@@ -210,7 +205,7 @@ fun LiquidBatteryRing(
             }
 
             // 3. Calm Liquid Wave inside Dial
-            if (ambientLiquidWaves && !isSimple) {
+            if (!isSimple && !reduceAnimation) {
                 drawNeumorphicLiquidWave(
                     center = center,
                     radius = radius * 0.87f,
@@ -226,14 +221,14 @@ fun LiquidBatteryRing(
 
             // 4. Crisp Inner Hairline Bevel
             drawCircle(
-                color = if (isSimple) theme.border else if (isDarkMode) Color(0x2B475569) else Color(0x70B4C2D3),
+                color = if (isSimple) theme.border else Color.White.copy(alpha = if (isDarkMode) 0.14f else 0.45f),
                 radius = radius * 0.88f,
                 center = center,
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 0.75.dp.toPx())
             )
 
             // 5. Recessed Track Arc
-            val trackColor = if (isSimple || isPro) theme.surfaceInset else if (isDarkMode) Color(0xFF28364B) else Color(0xFFCFD9E6)
+            val trackColor = if (isSimple) theme.surfaceInset else if (isDarkMode) Color(0xFF232934) else Color(0xFFDCE3EC)
             drawArc(
                 color = trackColor,
                 startAngle = 135f,
@@ -248,7 +243,7 @@ fun LiquidBatteryRing(
             val activeSweep = (animatedPercent / 100f).coerceIn(0f, 1f) * 270f
             if (activeSweep > 0f) {
                 if (!isSimple && glowIntensity > 0.05f) {
-                    val proHaloScale = if (isPro) 0.35f else 0.75f
+                    val proHaloScale = 0.75f
                     drawArc(
                         brush = Brush.sweepGradient(
                             0.0f to activeSecondary.copy(alpha = 0.16f * auraPulse * proHaloScale),
@@ -309,8 +304,8 @@ fun LiquidBatteryRing(
 
         // Center Digital Telemetry Readout
         val isArabic = LocalAppLanguage.current.isArabic
-        val textColor = if (theme.themeId != null) theme.textPrimary else if (isDarkMode) TextWhite else TextCharcoal
-        val subColor = if (theme.themeId != null) theme.textSecondary else TextSlate
+        val textColor = theme.textPrimary
+        val subColor = theme.textSecondary
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally

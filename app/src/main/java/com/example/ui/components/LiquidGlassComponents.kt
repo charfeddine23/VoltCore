@@ -41,24 +41,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.liquidglass.GlassShadow
+import com.example.ui.liquidglass.Highlight
+import com.example.ui.liquidglass.Lens
+import com.example.ui.liquidglass.LiquidGlassDefaults
+import com.example.ui.liquidglass.LocalLiquidGlassSettings
+import com.example.ui.liquidglass.liquidGlass
 import com.example.ui.theme.LocalAmpereTheme
-import com.example.ui.theme.NeumorphBorderDark
-import com.example.ui.theme.NeumorphBorderLight
-import com.example.ui.theme.NeumorphShadowDark
-import com.example.ui.theme.NeumorphShadowLight
-import com.example.ui.theme.NeumorphSurfaceDark
-import com.example.ui.theme.NeumorphSurfaceLight
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.TactileRoyalBlue
-import com.example.ui.theme.TextCharcoal
-import com.example.ui.theme.TextSlate
-import com.example.ui.theme.TextWhite
 
 /**
- * Refined Executive Surface Card
- * Balances clean hairline borders, calm tonal contrast, and whisper-soft depth
- * without noisy multi-pass shadow clutter.
+ * Liquid Glass Card powered by exact spec constants:
+ * - Surface: #FAFAFA (light) / #121212 (dark) @ 40% opacity
+ * - Edge: 0.5.dp, #FFFFFF @ 10%
+ * - Highlight.Default: 0.5.dp, blurRadius 0.25.dp, #FFFFFF @ 50%, 45°, BlendMode.Plus
+ * - Shadow.Default: radius 24.dp, offset (0, 4.dp), #000000 @ 10%
+ * - Optional real backdrop blur + 1.5x vibrancy + AGSL lens refraction (when backdrop source provided)
  */
 @Composable
 fun LiquidGlassCard(
@@ -77,86 +77,54 @@ fun LiquidGlassCard(
 
     val tagModifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
     val theme = LocalAmpereTheme.current
-    val customThemeActive = theme.themeId != null
-
+    val glassSettings = LocalLiquidGlassSettings.current
     val isSimple = theme.isSimpleMode
-    val isPro = theme.isProMode
-    val surfaceColor = if (customThemeActive) theme.surface else if (isDarkMode) NeumorphSurfaceDark else NeumorphSurfaceLight
-    val shadowColor = when {
-        isSimple -> Color.Transparent
-        isPro -> if (isDarkMode) Color(0x28000000) else Color(0x187589A2)
-        else -> if (isDarkMode) NeumorphShadowDark.copy(alpha = 0.42f) else NeumorphShadowLight.copy(alpha = 0.65f)
-    }
-    val borderColor = if (customThemeActive) {
-        theme.border
-    } else if (isDarkMode) {
-        NeumorphBorderDark
-    } else {
-        NeumorphBorderLight
-    }
     val effectiveAccent = if (isSimple) theme.accent else accentColor
+
+    val cornerDp: Dp = when (shape) {
+        is RoundedCornerShape -> 20.dp
+        else -> 20.dp
+    }
 
     Box(
         modifier = modifier
             .then(tagModifier)
-            .drawBehind {
-                if (!isSimple) {
-                    val shadowOffset = if (isPro) 2.dp.toPx() else 3.5.dp.toPx()
-                    val cornerPx = (shape as? CornerBasedShape)?.topStart?.toPx(size, this) ?: 20.dp.toPx()
-                    drawRoundRect(
-                        color = shadowColor,
-                        topLeft = Offset(0f, shadowOffset),
-                        size = size,
-                        cornerRadius = CornerRadius(cornerPx, cornerPx)
-                    )
-                }
-            }
+            .liquidGlass(
+                isDark = isDarkMode,
+                cornerRadius = cornerDp,
+                // Keep individual scrolling cards ultra-smooth; real backdrop sampling runs on
+                // TopFadeBlur, FrostedTopBar, FloatingBottomBar, SelectionPill & LiquidGlassLab.
+                backdropState = null,
+                lens = if (glassSettings.liquidGlass && !glassSettings.glassPerformance) Lens.Default else null,
+                highlight = Highlight.Default,
+                shadow = if (isSimple) GlassShadow.None else GlassShadow.Default,
+                surfaceOpacity = if (isSimple) 0.94f else LiquidGlassDefaults.SURFACE_OPACITY,
+                edgeWidth = LiquidGlassDefaults.GLASS_EDGE_WIDTH,
+                edgeColor = LiquidGlassDefaults.GLASS_EDGE_COLOR
+            )
             .clip(shape)
-            .background(surfaceColor)
             .drawBehind {
-                if (!isSimple && glowIntensity > 0.05f) {
-                    val sheenAlpha = when {
-                        isPro -> if (isDarkMode) 0.02f else 0.07f
-                        theme.isGlassStyle -> if (isDarkMode) 0.05f else 0.14f
-                        else -> if (isDarkMode) 0.03f else 0.10f
-                    }
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = sheenAlpha),
-                                Color.Transparent
-                            ),
-                            startY = 0f,
-                            endY = size.height * 0.45f
-                        )
-                    )
-
-                    val tintAlpha = (if (isDarkMode) 0.06f else 0.035f) * glowIntensity * (if (isPro) 0.4f else 1f)
+                if (!isSimple && glowIntensity > 0.05f && glassSettings.liquidGlass) {
+                    val tintAlpha = (if (isDarkMode) 0.08f else 0.045f) * glowIntensity
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 effectiveAccent.copy(alpha = tintAlpha),
                                 Color.Transparent
                             ),
-                            center = Offset(size.width * 0.18f, 0f),
-                            radius = size.width * 0.65f
+                            center = Offset(size.width * 0.16f, 0f),
+                            radius = size.width * 0.72f
                         )
                     )
                 }
             }
-            .border(
-                width = 1.dp,
-                color = borderColor,
-                shape = shape
-            )
             .then(clickableModifier),
         content = content
     )
 }
 
 /**
- * Unified Precision Metric Tile shared cleanly across Battery, Cell SOH, and Cable DNA pages
- * for a cohesive Swiss-engineering layout.
+ * Unified Precision Metric Tile shared cleanly across Battery, Cell SOH, and Cable DNA pages.
  */
 @Composable
 fun VoltMetricTile(
@@ -170,9 +138,8 @@ fun VoltMetricTile(
     testTag: String? = null
 ) {
     val theme = LocalAmpereTheme.current
-    val customTheme = theme.themeId != null
-    val textColor = if (customTheme) theme.textPrimary else if (isDark) TextWhite else TextCharcoal
-    val subColor = if (customTheme) theme.textSecondary else if (isDark) Color(0xFF94A3B8) else TextSlate
+    val textColor = LiquidGlassDefaults.glassContentColor(isDark)
+    val subColor = theme.textSecondary
     val effectiveAccent = if (theme.isSimpleMode) theme.accent else accentColor
 
     LiquidGlassCard(
@@ -270,8 +237,7 @@ fun VoltSectionHeader(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val theme = LocalAmpereTheme.current
-    val textColor = if (theme.themeId != null) theme.textPrimary else if (isDark) TextWhite else TextCharcoal
+    val textColor = LiquidGlassDefaults.glassContentColor(isDark)
     Row(
         modifier = modifier
             .fillMaxWidth()

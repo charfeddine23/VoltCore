@@ -21,24 +21,6 @@ object CyberHapticsEngine {
 
     private fun canVibrate(): Boolean = isEnabled && isAppInForeground
 
-    fun triggerElectricSpark(context: Context) {
-        if (!canVibrate()) return
-        vibratePattern(
-            context,
-            timings = longArrayOf(0, 15, 30, 20),
-            amplitudes = intArrayOf(0, 220, 0, 180)
-        )
-    }
-
-    fun triggerCrystalMorph(context: Context) {
-        if (!canVibrate()) return
-        vibratePattern(
-            context,
-            timings = longArrayOf(0, 25, 35, 45),
-            amplitudes = intArrayOf(0, 120, 0, 190)
-        )
-    }
-
     fun triggerThermalWarning(context: Context) {
         if (!canVibrate()) return
         vibratePattern(

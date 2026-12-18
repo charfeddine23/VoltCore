@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -123,23 +121,17 @@ fun Page5MySpaceScreen(
     themeConfig: GlassThemeConfig,
     userAccount: UserAccount = UserAccount(),
     deviceProfile: DeviceHardwareProfile = DeviceHardwareProfile(),
-    onUpdateOwnerName: (String) -> Unit = {},
-    onOpenRedeemDialog: () -> Unit = {},
-    onAddVitalLog: (String, String, String, String) -> Unit
+    onUpdateOwnerName: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val isDark = themeConfig.isDarkMode
     val isArabic = themeConfig.appLanguage.isArabic
     val resolvedTheme = LocalAmpereTheme.current
-    val customTokens = resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode
+    val customTokens = resolvedTheme.isSimpleMode
 
     val baseAccent = if (customTokens) resolvedTheme.accent else themeConfig.accentColor
-    val glow = when {
-        resolvedTheme.isSimpleMode -> 0f
-        resolvedTheme.isProMode -> 0.35f
-        else -> themeConfig.glowIntensity
-    }
+    val glow = if (resolvedTheme.isSimpleMode) 0f else themeConfig.glowIntensity
     val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
     val textColor = if (customTokens) resolvedTheme.textPrimary else if (isDark) TextWhite else TextCharcoal
     val subTextColor = if (customTokens) resolvedTheme.textSecondary else if (isDark) Color(0xFF94A3B8) else TextSlate
@@ -231,29 +223,28 @@ fun Page5MySpaceScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.Default.Verified,
-                                        contentDescription = if (isArabic) "حساب موثّق" else "Verified Account",
-                                        tint = themeConfig.appTier.displayColor(isDark),
+                                        contentDescription = if (isArabic) "حساب محلي" else "Local Profile",
+                                        tint = baseAccent,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
 
                                 Spacer(modifier = Modifier.height(2.dp))
 
-                                val tierColor = themeConfig.appTier.displayColor(isDark)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(tierColor)
+                                            .background(baseAccent)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = "Volt Core • ${themeConfig.appTier.localizedLabel(isArabic)}",
+                                        text = if (isArabic) "Volt Core • قياس حي" else "Volt Core • Live Telemetry",
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.sp,
-                                        color = tierColor,
+                                        color = baseAccent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -263,68 +254,27 @@ fun Page5MySpaceScreen(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val badgeColor = themeConfig.appTier.displayColor(isDark)
-                            if (!themeConfig.isPremiumUnlocked) {
-                                val goldTint = if (isDark) Color(0xFFFFD700) else Color(0xFFB77900)
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .heightIn(min = 36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(goldTint.copy(alpha = if (isDark) 0.16f else 0.12f))
-                                        .border(1.dp, goldTint.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            CyberHapticsEngine.triggerTactileTick(context)
-                                            onOpenRedeemDialog()
-                                        }
-                                        .padding(horizontal = 9.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.VpnKey,
-                                            contentDescription = null,
-                                            tint = goldTint,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isArabic) "تفعيل" else "Redeem",
-                                            fontFamily = OutfitFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.5.sp,
-                                            color = goldTint
-                                        )
-                                    }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(baseAccent.copy(alpha = if (isDark) 0.18f else 0.12f))
+                                .border(1.dp, baseAccent.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    CyberHapticsEngine.triggerTactileTick(context)
+                                    showProfileEditDialog = true
                                 }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(badgeColor.copy(alpha = if (isDark) 0.18f else 0.12f))
-                                    .border(1.dp, badgeColor.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        CyberHapticsEngine.triggerTactileTick(context)
-                                        showProfileEditDialog = true
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isArabic) "تعديل" else "Edit",
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = badgeColor
-                                )
-                            }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isArabic) "تعديل" else "Edit",
+                                fontFamily = OutfitFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = baseAccent
+                            )
                         }
                     }
                 }
@@ -510,53 +460,7 @@ fun Page5MySpaceScreen(
             // 5. Vital Pulse Hardware Log Section
             VoltSectionHeader(
                 title = if (isArabic) "سجل نبضات العتاد الحيوي" else "Vital Pulse Hardware Log",
-                isDark = isDark,
-                trailing = {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(animatedAmbientColor.copy(alpha = if (isDark) 0.18f else 0.12f))
-                            .border(1.dp, animatedAmbientColor.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
-                            .clickable {
-                                CyberHapticsEngine.triggerTactileTick(context)
-                                if (isArabic) {
-                                    onAddVitalLog(
-                                        "فحص تشخيصي فوري للبطارية",
-                                        "تم فحص مسجلات الطاقة بنجاح: ${telemetry.voltageMv}mV، ${activeCurrentMa}mA، ${String.format(Locale.US, "%.1f", telemetry.temperatureC)}°C.",
-                                        "ناجح",
-                                        "check"
-                                    )
-                                } else {
-                                    onAddVitalLog(
-                                        "Vital Pulse Diagnostics Sweep",
-                                        "Battery hardware registers verified: ${telemetry.voltageMv}mV, ${activeCurrentMa}mA, ${String.format(Locale.US, "%.1f", telemetry.temperatureC)}°C.",
-                                        "PASS OK",
-                                        "check"
-                                    )
-                                }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.AddCircleOutline,
-                                contentDescription = null,
-                                tint = animatedAmbientColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isArabic) "فحص الآن" else "Benchmark",
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = animatedAmbientColor
-                            )
-                        }
-                    }
-                }
+                isDark = isDark
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1161,7 +1065,7 @@ fun UserProfileEditDialog(
 ) {
     var ownerNameInput by remember { mutableStateOf(userAccount.ownerName) }
     val resolvedTheme = LocalAmpereTheme.current
-    val customTokens = resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode
+    val customTokens = resolvedTheme.isSimpleMode
 
     val cardBg = if (customTokens) resolvedTheme.surface else if (isDarkMode) Color(0xFF1E293B) else Color(0xFFECF1F7)
     val textColor = if (customTokens) resolvedTheme.textPrimary else if (isDarkMode) TextWhite else TextCharcoal
@@ -1422,7 +1326,7 @@ fun ChargingStateNeonProfileAvatar(
     }
 
     val primaryNeon = config.primaryNeon
-    val surfaceBg = if (resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode) {
+    val surfaceBg = if (resolvedTheme.isSimpleMode) {
         resolvedTheme.surfaceInset
     } else if (isDarkMode) {
         Color(0xFF1E293B)

@@ -16,7 +16,6 @@ import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +25,6 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.io.File
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -37,7 +35,6 @@ data class InAppUpdateUiState(
     val updateAvailable: Boolean = false,
     val isDownloading: Boolean = false,
     val isDownloadedReadyToInstall: Boolean = false,
-    val needsInstallPermission: Boolean = false,
     val downloadProgress: Float = 0f,
     val downloadedMb: Float = 0f,
     val totalMb: Float = 0f,
@@ -46,9 +43,7 @@ data class InAppUpdateUiState(
     val availableVersionName: String? = null,
     val availableVersionCode: Int? = null,
     val downloadUrl: String = InAppUpdateEngine.GITHUB_LATEST_RELEASE_URL,
-    val apkFileName: String? = null,
     val apkSizeMb: Float? = null,
-    val downloadedApkPath: String? = null,
     val statusBadgeText: String = "تحديث جديد",
     val headlineText: String = "تحديث جديد متاح",
     val descriptionText: String = "تتوفر نسخة جديدة عبر قناة التحديث الموثقة (Google Play أو صفحة الإصدارات الرسمية).",
@@ -64,7 +59,6 @@ class InAppUpdateEngine(private val context: Context) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var activeDownloadJob: Job? = null
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -216,10 +210,6 @@ class InAppUpdateEngine(private val context: Context) {
         }
     }
 
-    init {
-        // Clean up any legacy pre-migration cache files if present
-    }
-
     fun attachLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
         activityResultLauncher = launcher
     }
@@ -238,8 +228,6 @@ class InAppUpdateEngine(private val context: Context) {
 
     fun release() {
         unregisterListener()
-        activeDownloadJob?.cancel()
-        activeDownloadJob = null
         scope.cancel()
     }
 
@@ -274,7 +262,6 @@ class InAppUpdateEngine(private val context: Context) {
                         isDialogVisible = autoShowOnAvailable || openDialogImmediatelyOnManual,
                         availableVersionName = githubResult.versionName,
                         downloadUrl = githubResult.downloadUrl,
-                        apkFileName = githubResult.apkFileName,
                         apkSizeMb = githubResult.apkSizeMb,
                         hasPlayUpdatePayload = false,
                         statusBadgeText = if (ar) "تحديث جديد • v${githubResult.versionName}" else "New Update • v${githubResult.versionName}",
@@ -306,7 +293,6 @@ class InAppUpdateEngine(private val context: Context) {
     private data class GithubReleaseInfo(
         val versionName: String,
         val downloadUrl: String,
-        val apkFileName: String?,
         val apkSizeMb: Float?
     )
 
@@ -331,8 +317,6 @@ class InAppUpdateEngine(private val context: Context) {
 
                 val rawHtmlUrl = json.optString("html_url", GITHUB_LATEST_RELEASE_URL).trim()
                 val htmlUrl = if (isTrustedUpdateUrl(rawHtmlUrl)) rawHtmlUrl else GITHUB_LATEST_RELEASE_URL
-                var apkDownloadUrl: String? = null
-                var apkName: String? = null
                 var apkSizeMb: Float? = null
 
                 val assets = json.optJSONArray("assets")
@@ -343,9 +327,7 @@ class InAppUpdateEngine(private val context: Context) {
                         val candidateUrl = asset.optString("browser_download_url", "").trim()
                         if (name.endsWith(".apk", ignoreCase = true) && isTrustedUpdateUrl(candidateUrl)) {
                             val bytes = asset.optLong("size", 0L)
-                            if (bytes in 1L..MAX_APK_BYTES) {
-                                apkName = name
-                                apkDownloadUrl = candidateUrl
+                            if (bytes > 0L) {
                                 apkSizeMb = bytes / (1024f * 1024f)
                                 break
                             }
@@ -356,7 +338,6 @@ class InAppUpdateEngine(private val context: Context) {
                 GithubReleaseInfo(
                     versionName = versionName,
                     downloadUrl = htmlUrl,
-                    apkFileName = apkName,
                     apkSizeMb = apkSizeMb
                 )
             }
@@ -537,8 +518,6 @@ class InAppUpdateEngine(private val context: Context) {
     }
 
     fun cancelInAppDownload() {
-        activeDownloadJob?.cancel()
-        activeDownloadJob = null
         val isAr = isArabicLanguage
         _uiState.value = _uiState.value.copy(
             isDownloading = false,
@@ -548,19 +527,6 @@ class InAppUpdateEngine(private val context: Context) {
             descriptionText = if (isAr) "تم إيقاف الفحص مؤقتاً. يمكنك المحاولة في أي وقت." else "Paused. You can check again anytime.",
             lastCheckSummary = if (isAr) "تم الإلغاء" else "Canceled"
         )
-    }
-
-    private fun cleanupOldCachedApks() {
-        scope.launch {
-            try {
-                val updatesDir = File(appContext.cacheDir, "updates")
-                updatesDir.listFiles()?.forEach { file ->
-                    if (file.isFile && (file.name.endsWith(".part") || System.currentTimeMillis() - file.lastModified() > 24 * 3600_000L)) {
-                        file.delete()
-                    }
-                }
-            } catch (_: Exception) {}
-        }
     }
 
     private fun launchPlayUpdateFlow(info: AppUpdateInfo, updateType: Int): Boolean {
@@ -600,7 +566,6 @@ class InAppUpdateEngine(private val context: Context) {
         const val GITHUB_LATEST_RELEASE_URL =
             "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
-        private const val MAX_APK_BYTES = 150L * 1024L * 1024L
         private const val MAX_RELEASE_JSON_CHARS = 512_000
         private val TRUSTED_UPDATE_HOSTS = setOf(
             "api.github.com",
@@ -617,14 +582,6 @@ class InAppUpdateEngine(private val context: Context) {
             if (!parsed.userInfo.isNullOrEmpty()) return false
             val host = parsed.host?.lowercase(Locale.US) ?: return false
             return host in TRUSTED_UPDATE_HOSTS
-        }
-
-        fun sanitizeApkFileName(rawName: String): String {
-            val base = rawName.substringAfterLast('/').substringAfterLast('\\')
-                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                .trimStart('.')
-            val validBase = base.ifBlank { "Volt.Core.update.apk" }
-            return if (validBase.endsWith(".apk", ignoreCase = true)) validBase else "$validBase.apk"
         }
 
         fun compareSemanticVersions(remote: String, current: String): Int {

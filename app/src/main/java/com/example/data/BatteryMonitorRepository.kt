@@ -48,10 +48,9 @@ class BatteryMonitorRepository(
 
         fun normalizeVoltageMv(rawVoltage: Long): Int {
             return when {
-                rawVoltage > 20_000L -> (rawVoltage / 1000L).toInt()
-                rawVoltage in 1L..15L -> (rawVoltage * 1000L).toInt()
-                rawVoltage in 16L..100L -> (rawVoltage * 100L).toInt()
-                rawVoltage > 100L -> rawVoltage.toInt()
+                rawVoltage > 20_000L -> (rawVoltage / 1000L).toInt() // µV -> mV
+                rawVoltage in 2500L..12_000L -> rawVoltage.toInt()   // direct mV (1S & 2S)
+                rawVoltage in 1L..15L -> (rawVoltage * 1000L).toInt() // V -> mV
                 else -> 0
             }
         }
@@ -258,14 +257,6 @@ class BatteryMonitorRepository(
     private var isMySpacePageActive: Boolean = false
 
     @Volatile
-    private var isProModeActive: Boolean = false
-
-    @Volatile
-    private var cachedWalLogCount: Int = 0
-    @Volatile
-    private var lastWalSyncTimeMs: Long = 0L
-
-    @Volatile
     private var currentLanguage: AppLanguage = AppLanguage.ARABIC
     @Volatile
     private var currentTemperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
@@ -306,7 +297,6 @@ class BatteryMonitorRepository(
             )
             _deviceProfile.value = DeviceHardwareProfiler.collectProfile(context)
         }
-        refreshWalLogCountAsync()
         registerForegroundBatteryReceiver()
         startPolling()
     }
@@ -376,7 +366,6 @@ class BatteryMonitorRepository(
     fun setSohPageActive(active: Boolean) {
         isSohPageActive = active
         if (active) {
-            refreshWalLogCountAsync()
             val t = _telemetry.value
             scope.launch(Dispatchers.IO) {
                 val rawChargeCounter = queryHardwareChargeCounterUah()
@@ -393,10 +382,6 @@ class BatteryMonitorRepository(
 
     fun setMySpacePageActive(active: Boolean) {
         isMySpacePageActive = active
-    }
-
-    fun setProModeActive(enabled: Boolean) {
-        isProModeActive = enabled
     }
 
     fun releaseResources() {
@@ -435,16 +420,6 @@ class BatteryMonitorRepository(
             batteryManager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: -1L
         } catch (_: Exception) {
             -1L
-        }
-    }
-
-    private fun refreshWalLogCountAsync() {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val db = com.example.data.local.AmpereDatabase.getInstance(context)
-                cachedWalLogCount = db.telemetryLogDao().getLogCount()
-                lastWalSyncTimeMs = System.currentTimeMillis()
-            } catch (_: Exception) {}
         }
     }
 
@@ -540,11 +515,9 @@ class BatteryMonitorRepository(
                 val now = System.currentTimeMillis()
                 val isPowerSave = powerManager?.isPowerSaveMode == true
                 val isInteractive = powerManager?.isInteractive ?: true
-                val proActive = isProModeActive && isAppInForeground && isInteractive && !isPowerSave
 
-                val stickyRefreshMs = if (proActive) 350L else 1_500L
+                val stickyRefreshMs = 1_500L
                 if (cachedBatteryStatus == null ||
-                    (proActive && (now - lastIntentPollMs >= stickyRefreshMs)) ||
                     (!receiverRegistered && now - lastIntentPollMs >= stickyRefreshMs)
                 ) {
                     val ifilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -555,11 +528,7 @@ class BatteryMonitorRepository(
                     lastIntentPollMs = now
                 }
 
-                if ((isSohPageActive || proActive) && (now - lastWalSyncTimeMs >= 8_000L)) {
-                    refreshWalLogCountAsync()
-                }
-
-                val sysfsIntervalMs = if (proActive) 250L else 800L
+                val sysfsIntervalMs = 800L
                 val sysfsMv = if (lastSysfsPollMs == 0L || (now - lastSysfsPollMs) >= sysfsIntervalMs) {
                     lastSysfsPollMs = now
                     val read = withContext(Dispatchers.IO) { readSysfsVoltageMv() }
@@ -568,14 +537,13 @@ class BatteryMonitorRepository(
                 } else {
                     lastSysfsVoltageMv
                 }
-                readBatteryState(cachedBatteryStatus, sysfsMv = sysfsMv, now = now, proActive = proActive)
+                readBatteryState(cachedBatteryStatus, sysfsMv = sysfsMv, now = now)
 
                 subTick++
                 val delayMs = when {
                     !isInteractive || isPowerSave -> 500L
-                    proActive -> 10L
-                    isSohPageActive || isMySpacePageActive -> 140L
-                    else -> 250L
+                    isSohPageActive || isMySpacePageActive -> 180L
+                    else -> 280L
                 }
                 delay(delayMs)
             }
@@ -585,8 +553,7 @@ class BatteryMonitorRepository(
     private fun readBatteryState(
         batteryStatus: Intent?,
         sysfsMv: Int = 0,
-        now: Long = System.currentTimeMillis(),
-        proActive: Boolean = isProModeActive
+        now: Long = System.currentTimeMillis()
     ) {
         val rawLevel = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
@@ -623,7 +590,7 @@ class BatteryMonitorRepository(
         val extraVoltageMv = normalizeVoltageMv(rawVoltage.toLong())
         val resolvedVoltageMv = when {
             sysfsMv > 0 && extraVoltageMv <= 0 -> sysfsMv
-            sysfsMv > 0 && extraVoltageMv > 0 && abs(sysfsMv - extraVoltageMv) <= (extraVoltageMv * 0.25f) -> sysfsMv
+            sysfsMv > 0 && extraVoltageMv > 0 && abs(sysfsMv - extraVoltageMv) <= (extraVoltageMv * 0.15f) -> sysfsMv
             extraVoltageMv > 0 -> extraVoltageMv
             else -> lastValidVoltageMv
         }
@@ -655,8 +622,12 @@ class BatteryMonitorRepository(
             isFull = isFull
         )
 
-        // Real instantaneous electrical power P = V * I (W)
-        val wattageW = (voltageMv / 1000.0f) * (abs(currentMa) / 1000.0f)
+        // Real instantaneous electrical power P = V * I (W) with double-precision intermediate
+        val wattageW = if (voltageMv > 0 && currentMa != 0) {
+            ((voltageMv.toDouble() / 1000.0) * (abs(currentMa).toDouble() / 1000.0)).toFloat()
+        } else {
+            0.0f
+        }
 
         val isScreenInteractive = powerManager?.isInteractive ?: true
         val prevWinTemp = previousWindowTempC
@@ -716,20 +687,14 @@ class BatteryMonitorRepository(
             nominalCapacityMah = designCapMah
         )
 
-        // Scientific discharge rate (%/hr) = C-rate * 100 = (|I| / C_nom) * 100
-        val dischargeRatePctPerHour = if (!isCharging && abs(currentMa) > 0) {
-            (((abs(currentMa).toFloat() / designCapMah.toFloat()) * 100f) * 10f).roundToInt() / 10f
-        } else {
-            0.0f
-        }
-
-        // Physical Coulomb-based remaining charge / discharge time estimate (minutes)
+        // Physical Coulomb-based remaining charge / discharge time estimate using real effective capacity
+        val effectiveCapMah = smoothedSohPct?.let { (designCapMah * (it / 100f)).roundToInt().coerceAtLeast(1000) } ?: designCapMah
         val estimatedMin = computeRemainingTimeMinutes(
             status = status,
             isCharging = isCharging,
             percent = percent,
             currentMa = currentMa,
-            designCapMah = designCapMah
+            effectiveCapMah = effectiveCapMah
         )
 
         val chargeCounterPollIntervalMs = if (isSohPageActive) 500L else 1_200L
@@ -784,16 +749,13 @@ class BatteryMonitorRepository(
             chargeCounterUah = effectiveChargeCounterUah,
             cycleCount = hwCycleCount,
             estimatedMinutesRemaining = estimatedMin,
-            isFastCharging = isCharging && (abs(currentMa) >= 2000 || wattageW >= 18f),
-            dischargeRatePerHour = dischargeRatePctPerHour,
-            livingState = livingState,
-            lastUpdated = now
+            livingState = livingState
         )
 
         _telemetry.value = telemetry
         appendHistoryPoint(telemetry, now)
 
-        val sohIntervalMs = if (isSohPageActive) 350L else if (proActive) 500L else 2_000L
+        val sohIntervalMs = if (isSohPageActive) 350L else 2_000L
         if (lastSohComputeMs == 0L || (now - lastSohComputeMs) >= sohIntervalMs) {
             lastSohComputeMs = now
             computeLiveSohPrediction(
@@ -831,8 +793,8 @@ class BatteryMonitorRepository(
             if (isNowCharging) {
                 runCableDiagnosticSweep()
                 if (isAppInForeground) {
-                    com.example.audio.CyberSoundscapeEngine.playDiagnosticSweep()
-                    com.example.audio.CyberHapticsEngine.triggerElectricSpark(context)
+                    com.example.audio.CyberSoundscapeEngine.playElectricSpark()
+                    com.example.audio.CyberHapticsEngine.triggerTactileTick(context)
                 }
             } else {
                 _cableResult.value = CableDnaStandardsEngine.evaluate(
@@ -859,11 +821,11 @@ class BatteryMonitorRepository(
                         com.example.audio.CyberSoundscapeEngine.playThermalAlert()
                     }
                     LivingBatteryState.COOLING -> {
-                        com.example.audio.CyberHapticsEngine.triggerCrystalMorph(context)
+                        com.example.audio.CyberHapticsEngine.triggerTactileTick(context)
                         com.example.audio.CyberSoundscapeEngine.playCryoChime()
                     }
                     LivingBatteryState.ENERGY_STORING -> {
-                        com.example.audio.CyberHapticsEngine.triggerElectricSpark(context)
+                        com.example.audio.CyberHapticsEngine.triggerTactileTick(context)
                         com.example.audio.CyberSoundscapeEngine.playElectricSpark()
                     }
                     LivingBatteryState.DEEP_SLEEP -> {
@@ -895,7 +857,7 @@ class BatteryMonitorRepository(
         isCharging: Boolean,
         percent: Int,
         currentMa: Int,
-        designCapMah: Int
+        effectiveCapMah: Int
     ): Int {
         if (status == BatteryStatus.FULL && percent >= 100) return 0
         if (isCharging) {
@@ -909,15 +871,17 @@ class BatteryMonitorRepository(
                     return (osChargeTimeMs / 60_000L).toInt().coerceAtLeast(1)
                 }
             }
-            if (percent >= 95 && currentMa in 0..150) return 0
+            if (percent >= 98 && currentMa in 0..120) return 0
             if (currentMa <= 50) return -1
-            val missingMah = ((100 - percent).coerceAtLeast(0) / 100f) * designCapMah
-            return ((missingMah / currentMa.toFloat()) * 60f).roundToInt().coerceAtLeast(1)
+            val missingMah = ((100 - percent).coerceAtLeast(0) / 100.0) * effectiveCapMah
+            // Account gently for CC->CV taper overhead above 80% SoC
+            val taperFactor = if (percent < 80) 1.12 else 1.0
+            return ((missingMah / currentMa.toDouble()) * 60.0 * taperFactor).roundToInt().coerceAtLeast(1)
         } else {
             val drawMa = abs(currentMa)
             if (drawMa < 20) return -1
-            val remainingMah = (percent.coerceAtLeast(0) / 100f) * designCapMah
-            return ((remainingMah / drawMa.toFloat()) * 60f).roundToInt().coerceAtLeast(1)
+            val remainingMah = (percent.coerceAtLeast(0) / 100.0) * effectiveCapMah
+            return ((remainingMah / drawMa.toDouble()) * 60.0).roundToInt().coerceAtLeast(1)
         }
     }
 
@@ -974,7 +938,7 @@ class BatteryMonitorRepository(
         }
     }
 
-    fun runCableDiagnosticSweep(tierOverride: CableDnaTier? = null) {
+    fun runCableDiagnosticSweep() {
         val isAr = currentLanguage.isArabic
         val currentTelemetry = _telemetry.value
         val result = CableDnaStandardsEngine.evaluate(
@@ -983,15 +947,13 @@ class BatteryMonitorRepository(
             observedBaselineOcvMv = observedBaselineOcvMv,
             dynamicDeltaImpedanceMilliOhms = smoothedDynamicImpedanceMohm,
             currentRipplePercent = smoothedRipplePercent,
-            tierOverride = tierOverride,
             isArabic = isAr
         )
         _cableResult.value = result
 
         val isStandby = currentTelemetry.plugType == ChargePlug.NONE &&
             currentTelemetry.status != BatteryStatus.CHARGING &&
-            currentTelemetry.status != BatteryStatus.FULL &&
-            tierOverride == null
+            currentTelemetry.status != BatteryStatus.FULL
         addManualSessionLog(
             title = if (isStandby) {
                 if (isAr) "فحص الكابل: وضع الاستعداد" else "Cable DNA: Standby"
@@ -1038,11 +1000,10 @@ class BatteryMonitorRepository(
         val profile = _deviceProfile.value
         val designCapMah = profile.nominalDesignCapacityMah.coerceAtLeast(3000)
 
-        val cycleBasedHealth = (100.0f - (hwCycleCount * 0.02f)).coerceIn(60f, 100f)
-        val rawSoh = if (hasHwChargeCounter && telemetry.percentage in 15..100) {
-            val observedFullMah = ((chargeCounterUah / 1000f) / (telemetry.percentage / 100f))
-                .coerceIn(designCapMah * 0.55f, designCapMah * 1.04f)
-            val hwHealthPct = ((observedFullMah / designCapMah.toFloat()) * 100f).coerceIn(55f, 100f)
+        val cycleBasedHealth = (100.0 - (hwCycleCount * 0.02)).toFloat().coerceIn(60f, 100f)
+        val rawSoh = if (hasHwChargeCounter && telemetry.percentage in 20..100) {
+            val observedFullMah = ((chargeCounterUah.toDouble() / 1000.0) / (telemetry.percentage.toDouble() / 100.0))
+            val hwHealthPct = ((observedFullMah / designCapMah.toDouble()) * 100.0).toFloat().coerceIn(55f, 100f)
             if (hwCycleCount > 0) {
                 (0.70f * hwHealthPct) + (0.30f * cycleBasedHealth)
             } else {
@@ -1102,7 +1063,6 @@ class BatteryMonitorRepository(
             totalCyclesCompleted = hwCycleCount,
             estimatedRemainingCycles = remainingCycles,
             estimatedLifespanDays = lifespanDays,
-            degradationRatePer100Cycles = 2.0f,
             coulombicEfficiencyPercent = liveCoulombic,
             internalResistanceEstimateMilliOhms = liveEsrMilliOhms,
             cellStatus = cellStatus,
@@ -1114,10 +1074,6 @@ class BatteryMonitorRepository(
     fun recalibrateSohPrediction(addLog: Boolean = true) {
         scope.launch(Dispatchers.IO) {
             try {
-                val db = com.example.data.local.AmpereDatabase.getInstance(context)
-                cachedWalLogCount = db.telemetryLogDao().getLogCount()
-                lastWalSyncTimeMs = System.currentTimeMillis()
-
                 val t = _telemetry.value
                 val rawChargeCounter = queryHardwareChargeCounterUah()
                 computeLiveSohPrediction(
@@ -1133,9 +1089,9 @@ class BatteryMonitorRepository(
                     addManualSessionLog(
                         title = if (isAr) "مزامنة صحة الخلية (SOH)" else "Cell SOH Synchronized",
                         desc = if (isAr) {
-                            "تم التحقق من صحة البطارية (${cachedWalLogCount} سجل WAL) • الصحة: ${latest.healthPercentage}% • المقاومة: ${latest.internalResistanceEstimateMilliOhms}mΩ."
+                            "تم التحقق من صحة البطارية • الصحة: ${latest.healthPercentage}% • المقاومة: ${latest.internalResistanceEstimateMilliOhms}mΩ."
                         } else {
-                            "Hardware SOH verified (${cachedWalLogCount} WAL records). Health: ${latest.healthPercentage}%, ESR: ${latest.internalResistanceEstimateMilliOhms}mΩ."
+                            "Hardware SOH verified. Health: ${latest.healthPercentage}%, ESR: ${latest.internalResistanceEstimateMilliOhms}mΩ."
                         },
                         statTag = "SOH ${latest.healthPercentage}%",
                         type = "check"

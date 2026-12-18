@@ -91,20 +91,16 @@ fun Page4CableDnaScreen(
     themeConfig: GlassThemeConfig,
     cableResult: CableDiagnosticResult,
     deviceProfile: DeviceHardwareProfile = DeviceHardwareProfile(),
-    onRunDiagnosticSweep: (CableDnaTier?) -> Unit = {}
+    onRunDiagnosticSweep: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val resolvedTheme = LocalAmpereTheme.current
-    val customTokens = resolvedTheme.themeId != null || resolvedTheme.isSimpleMode || resolvedTheme.isProMode
+    val customTokens = resolvedTheme.isSimpleMode
 
     val isDark = themeConfig.isDarkMode
     val isArabic = themeConfig.appLanguage.isArabic
-    val glow = when {
-        resolvedTheme.isSimpleMode -> 0f
-        resolvedTheme.isProMode -> 0.35f
-        else -> themeConfig.glowIntensity
-    }
+    val glow = if (resolvedTheme.isSimpleMode) 0f else themeConfig.glowIntensity
     val textColor = if (customTokens) resolvedTheme.textPrimary else if (isDark) TextWhite else TextCharcoal
     val subTextColor = if (customTokens) resolvedTheme.textSecondary else if (isDark) Color(0xFF94A3B8) else TextSlate
     val surfaceInset = if (customTokens) resolvedTheme.surfaceInset else if (isDark) Color(0xFF151F30) else Color(0xFFDCE4EE)
@@ -232,7 +228,7 @@ fun Page4CableDnaScreen(
                                 .border(1.dp, tierColor.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
                                 .clickable {
                                     CyberHapticsEngine.triggerTactileTick(context)
-                                    onRunDiagnosticSweep(null)
+                                    onRunDiagnosticSweep()
                                 }
                                 .padding(horizontal = 11.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center

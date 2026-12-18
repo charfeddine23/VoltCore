@@ -31,7 +31,7 @@ fun Modifier.thermalLiquidGlassBackground(
     normalTempThreshold: Float = 34.0f
 ): Modifier = composed {
     val theme = LocalAmpereTheme.current
-    val rootBg = if (theme.themeId != null) theme.background else if (isDarkMode) NeumorphBgDark else NeumorphBgLight
+    val rootBg = theme.background
 
     if (theme.isSimpleMode || glowIntensity <= 0.01f) {
         return@composed this.drawBehind {
@@ -61,28 +61,51 @@ fun Modifier.thermalLiquidGlassBackground(
         label = "thermalSecondaryColor"
     )
 
-    val alphaScale = (if (isDarkMode) 1.0f else 0.70f) * (if (theme.isProMode) 0.35f else 0.85f)
+    val alphaScale = if (isDarkMode) 1.0f else 0.78f
     val effectiveGlow = glowIntensity * alphaScale
 
     this.drawBehind {
         drawRect(color = rootBg)
 
-        // Subtle centered top bloom behind Hero Gauge
+        // Primary ambient bloom behind Hero Gauge so Liquid Glass vibrancy & refraction shine
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    animatedPrimary.copy(alpha = (if (isDarkMode) 0.13f else 0.09f) * effectiveGlow),
-                    animatedSecondary.copy(alpha = (if (isDarkMode) 0.04f else 0.02f) * effectiveGlow),
+                    animatedPrimary.copy(alpha = (if (isDarkMode) 0.22f else 0.16f) * effectiveGlow),
+                    animatedSecondary.copy(alpha = (if (isDarkMode) 0.08f else 0.05f) * effectiveGlow),
                     Color.Transparent
                 ),
-                center = Offset(size.width * 0.5f, size.height * 0.22f),
-                radius = size.width * 0.88f
+                center = Offset(size.width * 0.50f, size.height * 0.18f),
+                radius = size.width * 0.90f
+            )
+        )
+
+        // Secondary soft violet-cyan prism orb on opposite lower corner for depth behind FloatingBottomBar
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF7C4DFF).copy(alpha = (if (isDarkMode) 0.16f else 0.11f) * effectiveGlow),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.16f, size.height * 0.78f),
+                radius = size.width * 0.72f
+            )
+        )
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF00C853).copy(alpha = (if (isDarkMode) 0.11f else 0.08f) * effectiveGlow),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.88f, size.height * 0.62f),
+                radius = size.width * 0.65f
             )
         )
 
         // Delicate perimeter warning tint only during active thermal stress
         if (rawRatio > 0.65f) {
-            val warningAlpha = ((rawRatio - 0.65f) / 0.35f) * (0.07f * effectiveGlow)
+            val warningAlpha = ((rawRatio - 0.65f) / 0.35f) * (0.09f * effectiveGlow)
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(

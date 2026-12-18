@@ -15,52 +15,53 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.data.AppLanguage
+import com.example.data.GlassThemeConfig
 import com.example.data.GraphicsMode
+import com.example.ui.liquidglass.LiquidGlassAppSettings
+import com.example.ui.liquidglass.LiquidGlassDefaults
+import com.example.ui.liquidglass.LocalLiquidGlassSettings
 
 @Immutable
 data class AmpereResolvedTheme(
-    val themeId: String? = null,
-    val themeName: String = "الافتراضي الذكي",
+    val themeName: String = "النهاري",
     val isDark: Boolean = false,
-    val isGlassStyle: Boolean = false,
     val graphicsMode: GraphicsMode = GraphicsMode.STANDARD,
-    val background: Color = NeumorphBgLight,
-    val surface: Color = NeumorphSurfaceLight,
-    val surfaceInset: Color = NeumorphInsetLight,
-    val border: Color = NeumorphBorderLight,
-    val textPrimary: Color = TextCharcoal,
-    val textSecondary: Color = TextSlate,
+    val background: Color = LiquidGlassDefaults.LightSurfaceHex,
+    val surface: Color = LiquidGlassDefaults.LightSurfaceHex,
+    val surfaceInset: Color = Color(0xFFE7ECF3),
+    val border: Color = LiquidGlassDefaults.GLASS_EDGE_COLOR,
+    val textPrimary: Color = Color(0xFF000000),
+    val textSecondary: Color = Color(0xFF4C5E75),
     val accent: Color = TactileRoyalBlue,
     val secondaryAccent: Color = TactileCyan
 ) {
     val isSimpleMode: Boolean get() = graphicsMode == GraphicsMode.SIMPLE
-    val isProMode: Boolean get() = graphicsMode == GraphicsMode.PRO
 }
 
 val LocalAmpereTheme = staticCompositionLocalOf { AmpereResolvedTheme() }
 
-private val LightNeumorphicColorScheme = lightColorScheme(
+private val LightGlassColorScheme = lightColorScheme(
     primary = TactileRoyalBlue,
-    onPrimary = OnAccentLight,
+    onPrimary = Color.White,
     primaryContainer = Color(0x222962FF),
     onPrimaryContainer = TactileRoyalBlue,
     secondary = TactileGreen,
-    onSecondary = OnAccentLight,
+    onSecondary = Color.White,
     secondaryContainer = Color(0x2200C853),
     onSecondaryContainer = TactileGreen,
     tertiary = TactileCoralRed,
-    onTertiary = OnAccentLight,
-    background = NeumorphBgLight,
-    onBackground = TextCharcoal,
-    surface = NeumorphSurfaceLight,
-    onSurface = TextCharcoal,
-    surfaceVariant = NeumorphInsetLight,
-    onSurfaceVariant = TextSlate,
-    outline = NeumorphBorderLight,
+    onTertiary = Color.White,
+    background = Color(0xFFECEFF5),
+    onBackground = Color(0xFF000000),
+    surface = LiquidGlassDefaults.LightSurfaceHex,
+    onSurface = Color(0xFF000000),
+    surfaceVariant = Color(0xFFE2E8F0),
+    onSurfaceVariant = Color(0xFF475569),
+    outline = Color(0x1AFFFFFF),
     outlineVariant = Color(0x1A2962FF)
 )
 
-private val DarkNeumorphicColorScheme = darkColorScheme(
+private val DarkGlassColorScheme = darkColorScheme(
     primary = Color(0xFF448AFF),
     onPrimary = Color.Black,
     primaryContainer = Color(0x33448AFF),
@@ -71,140 +72,86 @@ private val DarkNeumorphicColorScheme = darkColorScheme(
     onSecondaryContainer = Color(0xFF69F0AE),
     tertiary = Color(0xFFFF5722),
     onTertiary = Color.Black,
-    background = NeumorphBgDark,
-    onBackground = TextWhite,
-    surface = NeumorphSurfaceDark,
-    onSurface = TextWhite,
-    surfaceVariant = Color(0xFF27354A),
-    onSurfaceVariant = TextMutedDark,
-    outline = NeumorphBorderDark,
+    background = Color(0xFF0B0E14),
+    onBackground = Color(0xFFFFFFFF),
+    surface = LiquidGlassDefaults.DarkSurfaceHex,
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF1F242D),
+    onSurfaceVariant = Color(0xFFB0BAC9),
+    outline = Color(0x1AFFFFFF),
     outlineVariant = Color(0x33448AFF)
 )
 
+/**
+ * Pure Light & Dark Liquid Glass theme.
+ * All legacy custom themes and Pro mode have been removed.
+ */
 @Composable
 fun MyApplicationTheme(
     isDarkMode: Boolean = false,
     accentColor: Color = TactileRoyalBlue,
-    activeThemeId: String? = null,
     graphicsMode: GraphicsMode = GraphicsMode.STANDARD,
     appLanguage: AppLanguage = AppLanguage.ARABIC,
+    themeConfig: GlassThemeConfig = GlassThemeConfig(isDarkMode = isDarkMode, graphicsMode = graphicsMode, appLanguage = appLanguage),
     content: @Composable () -> Unit
 ) {
-    val preset = ThemeEngineCatalog.findById(activeThemeId)
-    val resolvedIsDark = when (graphicsMode) {
-        GraphicsMode.SIMPLE, GraphicsMode.PRO -> isDarkMode
-        GraphicsMode.STANDARD -> preset?.isDark ?: isDarkMode
+    val isSimple = graphicsMode == GraphicsMode.SIMPLE
+    val liquidSettings = LiquidGlassAppSettings.fromConfig(
+        liquidGlass = themeConfig.liquidGlass,
+        glassPerformance = themeConfig.glassPerformance,
+        progressiveBlur = themeConfig.progressiveBlur,
+        reduceDynamicBlur = themeConfig.reduceDynamicBlur,
+        reduceAnimation = themeConfig.reduceAnimation,
+        isSimpleMode = isSimple
+    )
+
+    val targetBg = if (isDarkMode) Color(0xFF0B0E14) else Color(0xFFECEFF5)
+    val targetSurface = if (isDarkMode) LiquidGlassDefaults.DarkSurfaceHex else LiquidGlassDefaults.LightSurfaceHex
+    val targetInset = if (isDarkMode) Color(0xFF1D222B) else Color(0xFFE3E8F0)
+    val targetBorder = LiquidGlassDefaults.GLASS_EDGE_COLOR
+    val targetTextPrimary = LiquidGlassDefaults.glassContentColor(isDarkMode)
+    val targetTextSecondary = if (isDarkMode) Color(0xFFB0BAC9) else Color(0xFF475569)
+    val targetAccent = if (isSimple) {
+        if (isDarkMode) Color(0xFF7B8FA6) else Color(0xFF475569)
+    } else {
+        accentColor
+    }
+    val targetSecondaryAccent = if (isSimple) {
+        if (isDarkMode) Color(0xFF6D8299) else Color(0xFF64748B)
+    } else {
+        TactileCyan
     }
 
-    val (targetBg, targetSurface, targetInset, targetBorder, targetTextPrimary, targetTextSecondary, targetAccent, targetSecondaryAccent) =
-        when (graphicsMode) {
-            GraphicsMode.SIMPLE -> {
-                if (resolvedIsDark) {
-                    ThemePalette8(
-                        bg = Color(0xFF17191C),
-                        surface = Color(0xFF202327),
-                        inset = Color(0xFF2A2E34),
-                        border = Color(0xFF343942),
-                        textPrimary = Color(0xFFE6E8EB),
-                        textSecondary = Color(0xFF9AA2AD),
-                        accent = Color(0xFF7B8FA6),
-                        secondaryAccent = Color(0xFF6D8299)
-                    )
-                } else {
-                    ThemePalette8(
-                        bg = Color(0xFFF1F3F5),
-                        surface = Color(0xFFFFFFFF),
-                        inset = Color(0xFFE6E9ED),
-                        border = Color(0xFFD0D7DF),
-                        textPrimary = Color(0xFF1F242B),
-                        textSecondary = Color(0xFF5D6673),
-                        accent = Color(0xFF475569),
-                        secondaryAccent = Color(0xFF64748B)
-                    )
-                }
-            }
-            GraphicsMode.PRO -> {
-                // Classic Luxury Eye-Comfort Palette across both Light & Dark states
-                if (resolvedIsDark) {
-                    ThemePalette8(
-                        bg = Color(0xFF10151C),
-                        surface = Color(0xFF171E28),
-                        inset = Color(0xFF1E2733),
-                        border = Color(0xFF2B3646),
-                        textPrimary = Color(0xFFE4E8EE),
-                        textSecondary = Color(0xFF92A0B4),
-                        accent = Color(0xFF6C9BCF),
-                        secondaryAccent = Color(0xFFBFA67A)
-                    )
-                } else {
-                    ThemePalette8(
-                        bg = Color(0xFFE6EAEF),
-                        surface = Color(0xFFF2F5F8),
-                        inset = Color(0xFFDCE2EA),
-                        border = Color(0xFFBCC7D6),
-                        textPrimary = Color(0xFF1B2432),
-                        textSecondary = Color(0xFF526074),
-                        accent = Color(0xFF2E5B88),
-                        secondaryAccent = Color(0xFF8C7351)
-                    )
-                }
-            }
-            GraphicsMode.STANDARD -> {
-                ThemePalette8(
-                    bg = preset?.backgroundColor ?: if (resolvedIsDark) NeumorphBgDark else NeumorphBgLight,
-                    surface = preset?.surfaceColor ?: if (resolvedIsDark) NeumorphSurfaceDark else NeumorphSurfaceLight,
-                    inset = preset?.surfaceInsetColor ?: if (resolvedIsDark) Color(0xFF243045) else NeumorphInsetLight,
-                    border = preset?.borderColor ?: if (resolvedIsDark) NeumorphBorderDark else NeumorphBorderLight,
-                    textPrimary = preset?.textPrimaryColor ?: if (resolvedIsDark) TextWhite else TextCharcoal,
-                    textSecondary = preset?.textSecondaryColor ?: if (resolvedIsDark) Color(0xFF93A5BF) else TextSlate,
-                    accent = preset?.accentColor ?: accentColor,
-                    secondaryAccent = preset?.secondaryAccentColor ?: accentColor
-                )
-            }
-        }
+    val animDuration = if (liquidSettings.reduceAnimation) 0 else if (isSimple) 140 else 300
+    val animSpec = tween<Color>(durationMillis = animDuration, easing = FastOutSlowInEasing)
 
-    val animSpec = tween<Color>(
-        durationMillis = if (graphicsMode == GraphicsMode.SIMPLE) 140 else 360,
-        easing = FastOutSlowInEasing
-    )
     val animBg by animateColorAsState(targetBg, animSpec, label = "themeBg")
     val animSurface by animateColorAsState(targetSurface, animSpec, label = "themeSurface")
     val animInset by animateColorAsState(targetInset, animSpec, label = "themeInset")
-    val animBorder by animateColorAsState(targetBorder, animSpec, label = "themeBorder")
     val animTextPrimary by animateColorAsState(targetTextPrimary, animSpec, label = "themeTextPrimary")
     val animTextSecondary by animateColorAsState(targetTextSecondary, animSpec, label = "themeTextSecondary")
     val animAccent by animateColorAsState(targetAccent, animSpec, label = "themeAccent")
     val animSecondaryAccent by animateColorAsState(targetSecondaryAccent, animSpec, label = "themeSecondaryAccent")
 
     val resolvedTheme = AmpereResolvedTheme(
-        themeId = when (graphicsMode) {
-            GraphicsMode.SIMPLE -> "mode_simple"
-            GraphicsMode.PRO -> "mode_pro"
-            GraphicsMode.STANDARD -> preset?.id
+        themeName = if (appLanguage.isArabic) {
+            if (isDarkMode) "الوضع الليلي" else "الوضع النهاري"
+        } else {
+            if (isDarkMode) "Dark Mode" else "Light Mode"
         },
-        themeName = when (graphicsMode) {
-            GraphicsMode.SIMPLE -> if (appLanguage.isArabic) "الوضع البسيط" else "Simple Mode"
-            GraphicsMode.PRO -> if (appLanguage.isArabic) "وضع المحترفين الكلاسيكي" else "Classic Pro Mode"
-            GraphicsMode.STANDARD -> preset?.name ?: if (appLanguage.isArabic) {
-                if (resolvedIsDark) "الليلي الهادئ" else "النهاري المريح"
-            } else {
-                if (resolvedIsDark) "Quiet Dark" else "Soft Light"
-            }
-        },
-        isDark = resolvedIsDark,
-        isGlassStyle = if (graphicsMode == GraphicsMode.STANDARD) (preset?.isGlassStyle ?: false) else false,
+        isDark = isDarkMode,
         graphicsMode = graphicsMode,
         background = animBg,
         surface = animSurface,
         surfaceInset = animInset,
-        border = animBorder,
+        border = targetBorder,
         textPrimary = animTextPrimary,
         textSecondary = animTextSecondary,
         accent = animAccent,
         secondaryAccent = animSecondaryAccent
     )
 
-    val baseScheme = if (resolvedIsDark) DarkNeumorphicColorScheme else LightNeumorphicColorScheme
+    val baseScheme = if (isDarkMode) DarkGlassColorScheme else LightGlassColorScheme
     val colorScheme = baseScheme.copy(
         primary = animAccent,
         onPrimaryContainer = animAccent,
@@ -216,13 +163,14 @@ fun MyApplicationTheme(
         onSurface = animTextPrimary,
         surfaceVariant = animInset,
         onSurfaceVariant = animTextSecondary,
-        outline = animBorder
+        outline = targetBorder
     )
 
     val layoutDirection = if (appLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(
         LocalAmpereTheme provides resolvedTheme,
+        LocalLiquidGlassSettings provides liquidSettings,
         LocalAppLanguage provides appLanguage,
         LocalLayoutDirection provides layoutDirection
     ) {
@@ -233,14 +181,3 @@ fun MyApplicationTheme(
         )
     }
 }
-
-private data class ThemePalette8(
-    val bg: Color,
-    val surface: Color,
-    val inset: Color,
-    val border: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val accent: Color,
-    val secondaryAccent: Color
-)
